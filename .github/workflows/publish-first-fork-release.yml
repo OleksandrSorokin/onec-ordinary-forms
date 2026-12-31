@@ -1,0 +1,62 @@
+name: Publish first fork release
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-first-fork-release.yml']
+permissions:
+  contents: write
+jobs:
+  release:
+    if: github.repository == 'OleksandrSorokin/onec-ordinary-forms'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: OleksandrSorokin/onec-ordinary-forms
+      TAG: v1.0.0-rc.7.uk.6
+      TARGET: 81076291218e2a1a9411133ed56ad78a91bc5e56
+    steps:
+      - name: Verify previously tested Windows artifact and prepare release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --silent --show-error --retry 2 --max-time 120 'https://nightly.link/OleksandrSorokin/onec-ordinary-forms/suites/143298169017/artifacts/18337162433' -o outer.zip
+          echo 'b8d8320754e95e7ac3b4eb34aca14384d662a594401ce44ccc9943c6dcb8c681  outer.zip' | sha256sum -c -
+          python3 - <<'PY'
+          import hashlib, pathlib, zipfile, re
+          with zipfile.ZipFile('outer.zip') as z:
+              assert set(z.namelist()) == {'oof-windows-candidate.zip','oof-windows-candidate.zip.sha256'}, z.namelist()
+              data=z.read('oof-windows-candidate.zip')
+              expected=z.read('oof-windows-candidate.zip.sha256').decode('utf-8-sig').strip().split()[0].lower()
+              assert re.fullmatch('[0-9a-f]{64}', expected)
+              assert hashlib.sha256(data).hexdigest()==expected
+          name='oof-windows-1.0.0-rc.7.uk.6-x64.zip'
+          pathlib.Path(name).write_bytes(data)
+          pathlib.Path(name+'.sha256').write_text(expected+'  '+name+'\n',encoding='ascii')
+          with zipfile.ZipFile(name) as z:
+              marker=z.read('CANDIDATE.txt').decode('utf-8-sig')
+              assert '1.0.0-rc.7.uk.6' in marker and '81076291218e2a1a9411133ed56ad78a91bc5e56' in marker and '52979269590' in marker
+          PY
+      - name: Publish the first fork release from verified commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace it."
+            exit 1
+          fi
+          cat > notes.md <<'EOF'
+          First release of the compatibility fork of onec-ordinary-forms.
+
+          - Ukrainian ChoiceList captions and legacy ordinary form formats.
+          - Windows long Unicode paths and image handling.
+          - Linux and Windows regression tests: 12/12 each.
+          - Strict conversion and independent round-trip verified on representative legacy form types; native 8.3.20 validation on synthetic fixtures.
+          - Tested build: commit `81076291218e2a1a9411133ed56ad78a91bc5e56`, [Windows CI](https://github.com/OleksandrSorokin/onec-ordinary-forms/actions/runs/52979269590).
+
+          Download the ZIP and check SHA-256 before extracting. Unsupported form records fail strict conversion; verify edited forms with your target 1C platform before deployment. MIT license retained.
+          EOF
+          ZIP=oof-windows-1.0.0-rc.7.uk.6-x64.zip
+          gh release create "$TAG" "$ZIP" "$ZIP.sha256" --repo "$GH_REPO" --target "$TARGET" --title "First fork release: 1.0.0-rc.7.uk.6" --notes-file notes.md --draft
+          gh release view "$TAG" --repo "$GH_REPO" --json assets,isDraft --jq '.assets | map(.name)'
+          gh release edit "$TAG" --repo "$GH_REPO" --draft=false --latest
