@@ -1,25 +1,20 @@
 # onec-ordinary-forms
 
-> **Experimental compatibility fork.** Based on upstream commit `4d83d769904047a125bf80d5e7ffc652041fb100`. Candidate versions and exact build commits are recorded in `CANDIDATE.txt` in each Windows package. See [localization](docs/choice-list-localization.md) and [legacy compatibility](docs/legacy-compatibility.md). Each candidate requires strict and platform-native validation before deployment. Original MIT license retained.
-
 [![Candidate CI](https://github.com/OleksandrSorokin/onec-ordinary-forms/actions/workflows/choice-list-compat.yml/badge.svg?branch=uk-choice-captions)](https://github.com/OleksandrSorokin/onec-ordinary-forms/actions/workflows/choice-list-compat.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 `oof` преобразует обычные формы 1С в читаемый XML, модуль BSL и файлы ресурсов. Правьте форму в редакторе, сравнивайте изменения в Git и собирайте `Form.bin` из исходников. Для преобразования достаточно `oof`.
 
+Форк расширяет поддержку обычных форм старых версий 1С/BAS и украинской локализации. [Изменения и совместимость](docs/legacy-compatibility.md) · [Локализация](docs/choice-list-localization.md).
+
 ## Быстрый старт
 
-### Windows: тестовая сборка этого форка
+### Windows: установка
 
-Откройте [Windows CI форка](https://github.com/OleksandrSorokin/onec-ordinary-forms/actions/workflows/choice-list-compat.yml),
-выберите нужный успешно завершённый запуск и скачайте артефакт `oof-windows-uk-candidate`.
-Для скачивания через GitHub Actions может потребоваться вход; артефакты хранятся 14 дней.
-Раскройте внешний архив, проверьте SHA-256 файла `oof-windows-candidate.zip` по
-`oof-windows-candidate.zip.sha256`, затем распакуйте его в отдельный каталог.
-Внутри находятся `oof.exe`, `CANDIDATE.txt` (точная версия, commit и CI),
-`SHA256SUMS`, схемы, документация и публичный минимальный пример.
-Проверьте версию и хеши из пакета; не подменяйте тестовый бинарник ранее
-установленным `oof`.
+Скачайте Windows x64 ZIP из [Releases](https://github.com/OleksandrSorokin/onec-ordinary-forms/releases).
+Сверьте SHA-256 по приложенному файлу контрольной суммы и распакуйте ZIP в отдельный каталог.
+Внутри находятся `oof.exe`, `CANDIDATE.txt` (версия, commit и CI), `SHA256SUMS`,
+схемы, документация и публичный минимальный пример.
 
 ```powershell
 Get-Content .\CANDIDATE.txt
@@ -37,8 +32,7 @@ New-Item -ItemType Directory work\demo -Force | Out-Null
 ### Linux и сборка из исходников
 
 [Сборки исходного проекта](https://github.com/mussolene/onec-ordinary-forms/releases)
-не содержат исправления данного тестового форка. Для проверки этого форка
-используйте исходники конкретного commit тестовой ветки.
+не содержат исправления форка. Для воспроизводимой сборки используйте соответствующий тег выпуска.
 
 Для сборки из исходников нужны компилятор C++20, CMake 3.20+, libxml2 2.14.6+, zlib и ICU 60+. Выполните команды из корня репозитория.
 Если зависимости установлены через Homebrew, добавьте к первой команде `-DCMAKE_PREFIX_PATH="$(brew --prefix)/opt/libxml2;$(brew --prefix)/opt/icu4c"`.
@@ -94,4 +88,4 @@ oof build work/source-tree work/rebuilt-tree
 - [Сборка, параметры CLI и проверка в конфигураторе](docs/development.md)
 - [Поддержка форм и результаты проверки корпуса](docs/repository-target-state.md)
 
-[Лицензия MIT](LICENSE)
+Проект основан на [onec-ordinary-forms](https://github.com/mussolene/onec-ordinary-forms). [Лицензия MIT](LICENSE)
