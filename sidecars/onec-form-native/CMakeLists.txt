@@ -75,6 +75,11 @@ target_link_libraries(oof PRIVATE oof::liboof LibXml2::LibXml2)
 target_compile_definitions(oof PRIVATE OOF_VERSION="${OOF_VERSION}")
 oof_enable_project_warnings(oof)
 
+# Match the supported Linux stack budget for recursive form parsing on Windows.
+if(MSVC)
+  target_link_options(oof PRIVATE /STACK:8388608)
+endif()
+
 if(MINGW)
   target_link_options(oof PRIVATE -municode)
 endif()
@@ -171,6 +176,9 @@ if(BUILD_TESTING)
   )
   target_link_libraries(oof-form-stream-test PRIVATE oof::liboof ZLIB::ZLIB)
   oof_enable_project_warnings(oof-form-stream-test)
+  if(MSVC)
+    target_link_options(oof-form-stream-test PRIVATE /STACK:8388608)
+  endif()
   add_test(NAME product.form-stream COMMAND oof-form-stream-test)
   set_tests_properties(product.form-stream PROPERTIES LABELS unit)
 

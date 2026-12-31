@@ -1,0 +1,2 @@
+# Generated schemas are byte-compared against the generator on every platform.
+schemas/*.xsd text eol=lf

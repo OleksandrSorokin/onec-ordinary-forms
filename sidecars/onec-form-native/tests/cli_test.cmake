@@ -45,8 +45,27 @@ function(require_file_equals path expected description)
   endif()
 endfunction()
 
+# POSIX octal modes are not an NTFS security descriptor. On Windows check
+# preservation of the native writable attribute instead; the separate read-only
+# rejection tests above and below still run on all platforms.
 function(require_private_mode path description)
-  if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
+  if(CMAKE_HOST_WIN32)
+    set(mode_script "${test_root}/check-writable.ps1")
+    file(WRITE "${mode_script}" [=[
+param([Parameter(Mandatory=$true)][string]$Path)
+$ErrorActionPreference = 'Stop'
+$item = Get-Item -LiteralPath $Path
+if ($item.PSIsContainer -or $item.IsReadOnly) { exit 1 }
+exit 0
+]=])
+    execute_process(
+      COMMAND powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${mode_script}" "${path}"
+      RESULT_VARIABLE result)
+    if(NOT "${result}" STREQUAL "0")
+      message(FATAL_ERROR "${description}: Windows writable attribute check failed (${result})")
+    endif()
+    return()
+  elseif(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
     execute_process(COMMAND stat -f %Lp "${path}" RESULT_VARIABLE result OUTPUT_VARIABLE mode OUTPUT_STRIP_TRAILING_WHITESPACE)
   elseif(CMAKE_HOST_UNIX)
     execute_process(COMMAND stat -c %a "${path}" RESULT_VARIABLE result OUTPUT_VARIABLE mode OUTPUT_STRIP_TRAILING_WHITESPACE)

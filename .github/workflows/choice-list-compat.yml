@@ -34,6 +34,31 @@ jobs:
           cmake -S . -B build -T ClangCL -DOOF_PORTABLE=ON -DBUILD_TESTING=ON "-DCMAKE_TOOLCHAIN_FILE=$vcpkg/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static
           cmake --build build --config Release --parallel 2
 
+      - name: Diagnose form-stream Windows stack
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $test = 'build/sidecars/onec-form-native/Release/oof-form-stream-test.exe'
+          & $test
+          $normalExit = $LASTEXITCODE
+          Write-Host ("8 MiB test stack exit: 0x{0:X8}" -f $normalExit)
+          # Reproduce the prior 1 MiB stack on a disposable copy, not the candidate.
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $editbin = Get-ChildItem "$vs/VC/Tools/MSVC" -Recurse -File -Filter editbin.exe |
+            Where-Object FullName -like '*Hostx64*x64*' | Select-Object -First 1
+          if ($editbin -and $normalExit -eq 0) {
+            $copy = Join-Path $env:RUNNER_TEMP 'oof-form-stream-1m.exe'
+            Copy-Item $test $copy
+            & $editbin.FullName /STACK:1048576 $copy
+            if ($LASTEXITCODE -eq 0) {
+              & $copy
+              Write-Host ("1 MiB diagnostic stack exit: 0x{0:X8}" -f $LASTEXITCODE)
+            }
+          }
+          # CTest below remains the authoritative gate.
+          exit 0
+
       - name: Run all tests
         shell: pwsh
         run: |
