@@ -47,6 +47,10 @@ target_include_directories(
   PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
 )
+# Prevent the executable's import library from colliding with the static archive on Windows.
+if(WIN32)
+  set_target_properties(liboof PROPERTIES ARCHIVE_OUTPUT_NAME oof-core)
+endif()
 oof_enable_project_warnings(liboof)
 target_link_libraries(liboof PRIVATE LibXml2::LibXml2 ZLIB::ZLIB ICU::uc)
 if(OOF_PORTABLE)
@@ -165,7 +169,7 @@ if(BUILD_TESTING)
       CXX_STANDARD 20
       CXX_STANDARD_REQUIRED ON
   )
-  target_link_libraries(oof-form-stream-test PRIVATE oof::liboof)
+  target_link_libraries(oof-form-stream-test PRIVATE oof::liboof ZLIB::ZLIB)
   oof_enable_project_warnings(oof-form-stream-test)
   add_test(NAME product.form-stream COMMAND oof-form-stream-test)
   set_tests_properties(product.form-stream PROPERTIES LABELS unit)
