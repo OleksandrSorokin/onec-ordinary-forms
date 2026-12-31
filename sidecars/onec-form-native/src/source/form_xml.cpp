@@ -1036,7 +1036,7 @@ constexpr std::array<std::string_view, 5> windows_font_names{
 
 model::FontValue parse_font(xmlNodePtr node) {
     static constexpr std::string_view allowed_attributes[] = {
-        "kind", "styleName", "styleObjectId", "styleUuid", "faceName", "faceNameExplicit", "height", "heightExplicit",
+        "kind", "styleName", "styleObjectId", "styleUuid", "faceName", "faceNameExplicit", "height", "logicalHeight", "heightExplicit",
         "bold", "boldExplicit", "italic", "italicExplicit", "underline", "underlineExplicit", "strikeout", "strikeoutExplicit", "scale", "scaleOverride", "windowsFont", "autoCharSet",
         "charSet", "charSetOverride", "outPrecision", "clipPrecision", "quality", "pitchAndFamily"};
     for (xmlAttrPtr attribute = node->properties; attribute != nullptr; attribute = attribute->next) {
@@ -1064,6 +1064,9 @@ model::FontValue parse_font(xmlNodePtr node) {
         value.height_explicit = parse_boolean(*explicit_value, node, "heightExplicit");
     if (auto height = optional_attribute(node, "height")) {
         value.height = parse_double(*height, node, "height", {});
+    }
+    if (const auto logical = optional_attribute(node, "logicalHeight")) {
+        value.logical_height = parse_integer<std::int32_t>(*logical, node, "logicalHeight");
     }
     if (auto explicit_value = optional_attribute(node, "boldExplicit"))
         value.bold_explicit = parse_boolean(*explicit_value, node, "boldExplicit");
@@ -5734,6 +5737,7 @@ private:
             }
             attributes.emplace_back("height", format_double(*value.height));
         }
+        if (value.logical_height) attributes.emplace_back("logicalHeight", std::to_string(*value.logical_height));
         if (value.bold) attributes.emplace_back("bold", *value.bold ? "true" : "false");
         if (value.italic) attributes.emplace_back("italic", *value.italic ? "true" : "false");
         if (value.underline) attributes.emplace_back("underline", *value.underline ? "true" : "false");

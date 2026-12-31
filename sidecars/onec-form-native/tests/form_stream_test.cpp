@@ -1506,6 +1506,50 @@ void test_calculation_type_list_source_generation() {
     }
 }
 
+void test_characteristic_type_list_source_generation() {
+    const auto authored = source::parse_form_xml(R"XML(
+      <Form id="1" name="CharacteristicList" ordinaryFormVersion="2.1">
+        <Attributes><Attribute id="2" name="Rows"><TypeDomain>
+          <Entry term="object" typeUuid="11111111-1111-1111-1111-111111111111"/>
+        </TypeDomain></Attribute></Attributes>
+        <ChildItems><Table id="3" name="Rows"><DataPath attributeId="2"/><Position/><Columns>
+          <Column name="Code" id="0"><Source><MetadataField name="Code"/></Source><Header/></Column>
+        </Columns><CharacteristicTypeListTableExtension/></Table></ChildItems>
+      </Form>)XML");
+    expect(authored.ok(), authored ? "characteristic source fixture parses" : authored.diagnostics().front().message);
+    if (!authored) return;
+    auto modern = form_stream::encode_document(authored.value());
+    expect(modern.ok(), modern ? "characteristic source fixture encodes" : modern.diagnostics().front().message);
+    if (!modern) return;
+    auto legacy = modern.value();
+    auto* table = find_record_with_guid(legacy, model::metamodel::descriptor_for(model::ControlKind::table).guid);
+    expect(table != nullptr, "characteristic source fixture contains Table");
+    if (!table) return;
+    auto& props = table->items[2].items[3].items[1].items;
+    expect(props.size() == 12 && props[0].atom == "3", "modern characteristic source uses v3/12");
+    if (props.size() != 12) return;
+    props[0].atom = "2"; props.pop_back();
+    const auto decoded = form_stream::decode_document(legacy, "CharacteristicList");
+    expect(decoded && decoded.value().reconstruction_complete(),
+           decoded ? "v2 characteristic source complete" : decoded.diagnostics().front().message);
+    if (!decoded || !decoded.value().reconstruction_complete()) return;
+    const auto named = source::serialize_form_xml(decoded.value());
+    expect(named.ok(), "old characteristic source serializes");
+    if (!named) return;
+    const auto parsed = source::parse_form_xml(named.value());
+    expect(parsed.ok(), "old characteristic source reparses");
+    if (!parsed) return;
+    const auto rebuilt = form_stream::encode_document(parsed.value());
+    expect(rebuilt && list_stream::dump_compact(rebuilt.value()) == list_stream::dump_compact(modern.value()),
+        "v2 characteristic source upgrades to v3 preserving named properties");
+    for (const bool longer : {false, true}) {
+        auto malformed = legacy;
+        auto& bad = find_record_with_guid(malformed, model::metamodel::descriptor_for(model::ControlKind::table).guid)->items[2].items[3].items[1].items;
+        if (longer) bad.push_back(list_stream::ListValue::raw_atom("0")); else bad.pop_back();
+        expect(!form_stream::decode_document(malformed, "CharacteristicList"), "bad v2 arity is rejected");
+    }
+}
+
 void test_list_source_standard_fields() {
     const auto parsed = source::parse_form_xml(R"XML(
       <Form id="1" name="ListSourceFields" ordinaryFormVersion="2.1">
@@ -5637,6 +5681,44 @@ void test_html_stop_download_standard_action() {
     expect(restored.ok() &&
         restored.value().find("<StandardAction command=\"StopDownload\" context=\"Unassigned\" source=\"Form\"") != std::string::npos,
         "StopDownload must round-trip with the named source and context");
+}
+
+void test_pick_standard_action() {
+    constexpr std::string_view xml = R"XML(
+      <Form id="1" name="PickDemo" ordinaryFormVersion="2.1"><ChildItems>
+        <CommandBar id="2" name="Tools"><Position/><Buttons>
+          <CommandBarButton name="Pick" type="Action">
+            <StandardAction command="Pick" context="Form" source="AllSources"/>
+          </CommandBarButton>
+        </Buttons></CommandBar>
+      </ChildItems></Form>)XML";
+    const auto parsed = source::parse_form_xml(xml);
+    expect(parsed.ok(), parsed ? "named Pick command parses" : parsed.diagnostics().front().message);
+    if (!parsed) return;
+    const auto encoded = form_stream::encode_document(parsed.value());
+    expect(encoded.ok(), encoded ? "named Pick command encodes" : encoded.diagnostics().front().message);
+    if (!encoded) return;
+    auto stream = encoded.value();
+    auto* bar = find_record_with_guid(stream, model::metamodel::descriptor_for(model::ControlKind::command_bar).guid);
+    expect(bar != nullptr, "Pick command bar is present");
+    if (!bar) return;
+    auto& action = bar->items.at(2).items.at(1).items.at(7).items.at(5).items.at(4);
+    expect(list_stream::dump_compact(action) ==
+        "{6,0,00000000-0000-0000-0000-000000000000,422,{1,99,b78f2e80-ec68-11d4-9dcf-0050bae2bc79,4,0},0,1}",
+        "Pick retains observed standard command identity and explicit form context");
+    const auto decoded = form_stream::decode_document(stream, "PickDemo");
+    expect(decoded && decoded.value().reconstruction_complete(), "legacy Pick command fully decodes");
+    if (!decoded || !decoded.value().reconstruction_complete()) return;
+    const auto named = source::serialize_form_xml(decoded.value());
+    expect(named.ok(), "Pick exports named XML");
+    if (!named) return;
+    const auto rebuilt = source::parse_form_xml(named.value());
+    expect(rebuilt.ok(), "Pick named XML parses");
+    if (!rebuilt) return;
+    const auto roundtrip = form_stream::encode_document(rebuilt.value());
+    expect(roundtrip && list_stream::dump_compact(roundtrip.value()) == list_stream::dump_compact(encoded.value()), "Pick roundtrip preserves exact stream");
+    action.items.at(2).atom = std::string(model::metamodel::list_standard_command_namespace);
+    expect(!form_stream::decode_document(stream, "PickDemo"), "numeric key 422 in unrelated namespace is rejected");
 }
 
 void test_button_standard_close_event_round_trip() {
@@ -12421,7 +12503,9 @@ void test_label_font_round_trip_and_validation() {
     model::FontValue text_font;
     text_font.kind = model::FontKind::style_reference;
     text_font.style = model::QualifiedName{"StyleFonts.TextFont"};
-    for (const auto& font : {absolute, text_font}) {
+    const auto legacy_logical = value_codec::decode_font(
+        "{7,0,0,-13,0,0,0,400,0,0,0,204,1,2,1,34,\"Synthetic\",1,100}");
+    for (const auto& font : {absolute, text_font, legacy_logical}) {
         auto encoded = form_stream::encode_document(make_document(font));
         expect(encoded.ok(), "absolute and named-style LabelDecoration Font must encode");
         auto* record = label_record(encoded.value());
@@ -12444,6 +12528,14 @@ void test_label_font_round_trip_and_validation() {
         expect(xml.ok() && xml.value().find("<Font") != std::string::npos,
             "nondefault LabelDecoration Font must serialize as a named XML property");
         if (!xml.ok()) continue;
+        if (font.logical_height) {
+            expect(xml.value().find("logicalHeight=\"-13\"") != std::string::npos,
+                "legacy logical height is a named, editable value, not a misleading point size");
+            auto dual = xml.value();
+            const auto where = dual.find("logicalHeight=");
+            if (where != std::string::npos) dual.insert(where, "height=\"10\" ");
+            expect(!source::parse_form_xml(dual), "mixed height domains must reject");
+        }
         const auto parsed = source::parse_form_xml(xml.value());
         expect(parsed.ok(), "named LabelDecoration Font XML must parse");
         if (!parsed.ok()) continue;
@@ -37585,6 +37677,7 @@ int main() {
         test_table_boolean_properties();
         test_catalog_table_source_metadata_context();
         test_calculation_type_list_source_generation();
+        test_characteristic_type_list_source_generation();
         test_list_source_standard_fields();
         test_table_enumeration_properties();
         test_table_appearance_properties();
@@ -37604,6 +37697,7 @@ int main() {
         test_shared_action_metadata_policies_and_rejections();
         test_button_standard_close_event_round_trip();
         test_html_stop_download_standard_action();
+        test_pick_standard_action();
         test_button_click_action_metadata_warning_round_trip();
         test_menu_action_values_and_optional_overrides_round_trip();
         test_unnamed_secondary_command_bars();

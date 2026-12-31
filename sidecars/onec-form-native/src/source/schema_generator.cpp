@@ -794,6 +794,7 @@ void append_value_types(std::string& output) {
     <xs:attribute name="underlineExplicit" type="xs:boolean" use="optional" default="true"/>
     <xs:attribute name="strikeoutExplicit" type="xs:boolean" use="optional" default="true"/>
     <xs:attribute name="height" type="xs:double" use="optional"/>
+    <xs:attribute name="logicalHeight" use="optional"><xs:simpleType><xs:restriction base="xs:int"><xs:maxInclusive value="-1"/></xs:restriction></xs:simpleType></xs:attribute>
     <xs:attribute name="bold" type="xs:boolean" use="optional"/>
     <xs:attribute name="italic" type="xs:boolean" use="optional"/>
     <xs:attribute name="underline" type="xs:boolean" use="optional"/>

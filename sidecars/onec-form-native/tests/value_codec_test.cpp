@@ -1134,6 +1134,30 @@ void test_native_absolute_font_hints() {
     }
 }
 
+void test_legacy_absolute_logical_font_height() {
+    const std::string tail = ",0,0,0,400,0,0,0,204,1,2,1,34,\"Synthetic\",1";
+    for (const bool explicit_height : {false, true}) {
+        const auto prefix = std::string("{7,0,") + (explicit_height ? "2" : "0") + ",-13";
+        const auto modern = prefix + tail + ",100}";
+        const auto f = codec::decode_font(modern);
+        expect(f.logical_height == -13 && !f.height && f.height_explicit == explicit_height &&
+            codec::encode_font(f) == modern, "Legacy v7 signed character height and flags round-trip exactly");
+        const auto old = "{6" + modern.substr(2, modern.size() - 7) + "}";
+        const auto v6 = codec::decode_font(old);
+        expect(v6 == f && codec::encode_font(v6) == modern, "Legacy v6 normalizes to verified v7 with default scale");
+        auto bad = f; bad.height = 10.0;
+        expect_rejected([&] { (void)codec::encode_font(bad); }, "Font cannot contain both point and logical heights");
+        bad = f; bad.logical_height = 0;
+        expect_rejected([&] { (void)codec::encode_font(bad); }, "Logical height must be negative");
+        bad = f; bad.kind = model::FontKind::automatic;
+        expect_rejected([&] { (void)codec::encode_font(bad); }, "Logical height only belongs to absolute Font");
+    }
+    for (const auto& bad : {std::string("{7,0,0,-2147483649") + tail + ",100}",
+                           std::string("{8,0,0,-13") + tail + ",100,0}",
+                           std::string("{7,3,2,-13,1,100}")})
+        expect_rejected([&] { (void)codec::decode_font(bad); }, "Unsupported negative font generation or range is rejected");
+}
+
 void test_absolute_font_values_without_explicit_flags() {
     const std::string raw = "{8,0,0,110,0,0,0,700,1,1,1,204,3,2,1,34,\"Synthetic\",1,100,0}";
     const auto font = codec::decode_font(raw);
@@ -1266,6 +1290,7 @@ int main() {
         test_spreadsheet_format_enums();
         test_spreadsheet_format_rejections();
         test_native_absolute_font_hints();
+        test_legacy_absolute_logical_font_height();
         test_absolute_font_values_without_explicit_flags();
         test_platform_date_codec();
         test_canonical_decimal();

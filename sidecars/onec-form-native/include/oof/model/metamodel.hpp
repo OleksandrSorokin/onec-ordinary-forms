@@ -572,7 +572,7 @@ inline constexpr std::array catalog_list_generations{
     StorageRecordLayout{"10", 10}, StorageRecordLayout{"11", 11}, StorageRecordLayout{"12", 12},
 };
 inline constexpr std::array characteristic_type_list_generations{
-    StorageRecordLayout{"1", 10}, StorageRecordLayout{"3", 12},
+    StorageRecordLayout{"1", 10}, StorageRecordLayout{"2", 11}, StorageRecordLayout{"3", 12},
 };
 enum class TableSourceColumnLayout : std::uint8_t { list, row_fields, value_list };
 
@@ -974,6 +974,7 @@ inline constexpr std::array standard_menu_commands{
     StandardMenuCommandDescriptor{StandardMenuCommand::set_task_time, "SetTaskTime", u8"Установить время задачи", 116, business_process_standard_command_namespace},
     StandardMenuCommandDescriptor{StandardMenuCommand::open_concerned_tasks, "OpenConcernedTasks", u8"Задачи", 117, business_process_standard_command_namespace},
     StandardMenuCommandDescriptor{StandardMenuCommand::stop_download, "StopDownload", u8"Остановить загрузку", 12, html_standard_command_namespace},
+    StandardMenuCommandDescriptor{StandardMenuCommand::pick, "Pick", u8"Подбор", 422},
 };
 inline constexpr StandardMenuCommandDescriptor standard_menu_close = standard_menu_commands[0];
 

@@ -532,6 +532,9 @@ struct FontValue {
     std::uint8_t clip_precision = 0;
     std::uint8_t quality = 0;
     std::uint8_t pitch_and_family = 0;
+    // Legacy absolute LOGFONT uses a negative signed logical character height,
+    // not the nonnegative point-size representation in height.
+    std::optional<std::int32_t> logical_height;
 
     friend bool operator==(const FontValue&, const FontValue&) = default;
 };
@@ -711,7 +714,7 @@ enum class StandardMenuCommand : std::uint8_t {
     set_item_presentation, toggle_named_item_representation, edit_current_settings_item,
     edit_current_report_settings, execute_task_interactive, start_business_process,
     start_business_process_in_list, activate_business_process_interactive,
-    set_business_process_time, set_task_time, open_concerned_tasks, stop_download,
+    set_business_process_time, set_task_time, open_concerned_tasks, stop_download, pick,
 };
 enum class StandardMenuActionSource : std::uint8_t { form, all_sources, control, missing_control, unavailable_control };
 enum class StandardMenuActionContext : std::uint8_t {

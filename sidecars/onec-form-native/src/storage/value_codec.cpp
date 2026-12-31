@@ -724,6 +724,9 @@ model::ColorValue read_color(list_stream::ListInStream& in) {
 void write_font(list_stream::ListOutStream& out, const model::FontValue& value) {
     const bool has_style = !std::holds_alternative<std::monostate>(value.style);
     const std::uint32_t kind = font_kind_code(value.kind);
+    if (value.logical_height && (value.kind != model::FontKind::absolute ||
+            value.height || *value.logical_height >= 0))
+        throw std::runtime_error("Font logicalHeight requires a negative absolute height and excludes height");
     if (value.kind != model::FontKind::windows_font && value.windows_font)
         throw std::runtime_error("Windows font selector belongs only to Windows fonts");
     if (value.kind != model::FontKind::absolute &&
@@ -737,7 +740,7 @@ void write_font(list_stream::ListOutStream& out, const model::FontValue& value) 
         throw std::runtime_error("Font explicit flags belong only to absolute Fonts");
     if (value.kind == model::FontKind::absolute &&
         ((!value.face_name_explicit && (!value.face_name || value.face_name->empty())) ||
-         (!value.height_explicit && (!value.height || *value.height == 0.0)) ||
+         (!value.height_explicit && !value.logical_height && (!value.height || *value.height == 0.0)) ||
          (!value.bold_explicit && (!value.bold || !*value.bold)) ||
          (!value.italic_explicit && (!value.italic || !*value.italic)) ||
          (!value.underline_explicit && (!value.underline || !*value.underline)) ||
@@ -755,7 +758,7 @@ void write_font(list_stream::ListOutStream& out, const model::FontValue& value) 
     };
     std::uint32_t flags = 0;
     if (value.face_name && (value.kind != model::FontKind::absolute || value.face_name_explicit)) flags |= 1U;
-    if (value.height && value.height_explicit) flags |= 2U;
+    if ((value.height || value.logical_height) && value.height_explicit) flags |= 2U;
     if (value.bold && value.bold_explicit) flags |= 4U;
     if (value.italic && value.italic_explicit) flags |= 8U;
     if (value.underline && value.underline_explicit) flags |= 16U;
@@ -811,7 +814,10 @@ void write_font(list_stream::ListOutStream& out, const model::FontValue& value) 
         throw std::runtime_error("absolute Font cannot carry a style reference");
     }
     out.begin_list();
-    out.write_uint32(8); out.write_uint32(kind); out.write_uint32(flags); out.write_uint32(height);
+    // Preserve the verified version-7 signed LOGFONT layout. The legacy
+    // version 6 has the same height but no explicit scale (100 by default).
+    out.write_uint32(value.logical_height ? 7U : 8U); out.write_uint32(kind); out.write_uint32(flags);
+    if (value.logical_height) out.write_int64(*value.logical_height); else out.write_uint32(height);
     out.write_uint32(0); out.write_uint32(0); out.write_uint32(0);
     out.write_uint32(value.bold.value_or(false) ? 700 : 400);
     out.write_bool(value.italic.value_or(false));
@@ -821,7 +827,8 @@ void write_font(list_stream::ListOutStream& out, const model::FontValue& value) 
     out.write_uint32(value.clip_precision); out.write_uint32(value.quality);
     out.write_uint32(value.pitch_and_family);
     out.write_string(value.face_name.value_or(std::string{}));
-    out.write_bool(value.auto_char_set); out.write_uint32(scale); out.write_uint32(0);
+    out.write_bool(value.auto_char_set); out.write_uint32(scale);
+    if (!value.logical_height) out.write_uint32(0);
     out.end_list();
 }
 
@@ -889,10 +896,13 @@ model::FontValue read_font(list_stream::ListInStream& in) {
         in.end_list();
         return value;
     }
-    const auto height = in.read_uint32();
-    if (height > static_cast<std::uint32_t>(std::numeric_limits<std::int32_t>::max())) {
+    const auto height = in.read_int64();
+    if (height < std::numeric_limits<std::int32_t>::min() ||
+        height > std::numeric_limits<std::int32_t>::max()) {
         throw std::runtime_error("Font height exceeds the supported signed 32-bit storage range");
     }
+    if (height < 0 && version != 6 && version != 7)
+        throw std::runtime_error("Negative logical Font height requires the verified legacy generation");
     if (in.read_uint32() != 0) throw std::runtime_error("Font width is unsupported");
     if (in.read_uint32() != 0) throw std::runtime_error("Font nonzero escapement is unsupported");
     if (in.read_uint32() != 0) throw std::runtime_error("Font orientation is unsupported");
@@ -923,7 +933,8 @@ model::FontValue read_font(list_stream::ListInStream& in) {
         value.face_name_explicit = (flags & 1U) != 0;
     }
     if ((flags & 2U) != 0 || height != 0) {
-        value.height = static_cast<double>(height) / 10.0;
+        if (height < 0) value.logical_height = static_cast<std::int32_t>(height);
+        else value.height = static_cast<double>(height) / 10.0;
         value.height_explicit = (flags & 2U) != 0;
     }
     if (weight != 400 && weight != 700) throw std::runtime_error("Font weight is unsupported");

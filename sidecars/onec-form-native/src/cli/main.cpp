@@ -30,6 +30,7 @@
 #include <unistd.h>
 #endif
 
+#include "oof/cli/native_path.hpp"
 #include "oof/diagnostic.hpp"
 #include "oof/form_bin.hpp"
 #include "oof/model/metamodel.hpp"
@@ -907,11 +908,8 @@ int convert_tree(std::string_view command, const fs::path& input, const fs::path
     if (!fs::is_directory(target.parent_path())) {
         throw std::runtime_error("output tree parent must be an existing directory: " + path_text(target.parent_path()));
     }
-    for (auto ancestor = target.parent_path(); ; ancestor = ancestor.parent_path()) {
-        if (fs::equivalent(root, ancestor)) {
-            throw std::runtime_error("output tree cannot be inside the input tree");
-        }
-        if (ancestor == ancestor.parent_path()) break;
+    if (oof::cli_native::tree_contains_by_identity(root, target.parent_path())) {
+        throw std::runtime_error("output tree cannot be inside the input tree");
     }
 
     std::vector<fs::path> files;

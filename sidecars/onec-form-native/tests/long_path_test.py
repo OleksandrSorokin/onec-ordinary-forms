@@ -81,6 +81,16 @@ try:
     assert not rejected.exists() and io(form).read_bytes() == input_hash
     io(hardlink).unlink()
 
+    # Canonical ancestor traversal must stop at the real drive/share root,
+    # but must still reject a target within the input tree.
+    nested = tree / "nested"
+    run("dump", tree, nested, expect=1)
+    assert not nested.exists()
+    # Explicit extended paths are accepted as well as ordinary path spelling.
+    if os.name == "nt":
+        explicit = single / "Explicit.xml"
+        run("dump", io(form), io(explicit))
+        assert io(explicit).is_file()
     # Same-file overlap guard must still reject extended input.
     run("dump", form, form, expect=1)
     assert io(form).read_bytes() == input_hash

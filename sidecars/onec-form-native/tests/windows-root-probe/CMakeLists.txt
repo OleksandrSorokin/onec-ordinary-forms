@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.20)
+project(oof_native_root_probe LANGUAGES CXX)
+add_executable(oof-native-root-probe main.cpp)
+target_compile_features(oof-native-root-probe PRIVATE cxx_std_20)
+target_include_directories(oof-native-root-probe PRIVATE ../../include)
