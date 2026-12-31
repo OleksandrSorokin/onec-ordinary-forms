@@ -2407,6 +2407,24 @@ void test_table_column_choice_and_check_box_profiles() {
     expect(editor_from_xml_wire.ok() &&
         list_stream::dump_compact(editor_from_xml_wire.value()) == list_stream::dump_compact(tooltip_encoded.value()),
         "Table ChoiceField choice ordering, values and properties must rebuild without a baseline");
+    choice_editor.choices->value_column_caption = "Значення";
+    choice_editor.choices->presentation_column_caption = "Представлення";
+    const auto localized_wire = form_stream::encode_document(localized_editor_tooltip);
+    expect(localized_wire.ok(), "Localized nested ChoiceList must encode");
+    const auto localized_decoded = form_stream::decode_document(localized_wire.value(), "Rows");
+    expect(localized_decoded.ok() && localized_decoded.value().reconstruction_complete(),
+        "Localized nested ChoiceList must decode");
+    const auto localized_xml = source::serialize_form_xml(localized_decoded.value());
+    expect(localized_xml.ok() && localized_xml.value().find("valueColumnCaption=\"Значення\"") != std::string::npos &&
+        localized_xml.value().find("presentationColumnCaption=\"Представлення\"") != std::string::npos,
+        "Embedded table ChoiceField must retain both caption attributes");
+    auto localized_parsed = source::parse_form_xml(localized_xml.value());
+    expect(localized_parsed.ok(), "Localized nested XML must parse");
+    auto localized_document = localized_parsed.take_value();
+    for (const auto& asset : localized_decoded.value().assets()) localized_document.set_asset_bytes(asset.id, asset.bytes);
+    const auto localized_rebuilt = form_stream::encode_document(localized_document);
+    expect(localized_rebuilt.ok() && list_stream::dump_compact(localized_rebuilt.value()) ==
+        list_stream::dump_compact(localized_wire.value()), "Localized nested editor must rebuild without drift");
     const auto document = make_document();
     auto encoded = form_stream::encode_document(document);
     expect(encoded.ok(), encoded ? "three named default Table editors must encode" :
@@ -6957,6 +6975,55 @@ void test_choice_field_static_profile_round_trip_and_validation() {
         const auto rebuilt = form_stream::encode_document(parsed.value());
         expect(rebuilt.ok() && list_stream::dump_compact(choice_record(rebuilt.value()).items[2].items[1].items[26]) ==
             list_stream::dump_compact(native_choices), "ChoiceList must rebuild the native table without drift");
+    }
+
+    // The native column identifiers are independent of their localized captions.
+    struct ChoiceCaptionCase { std::string value; std::string presentation; };
+    for (const auto& captions : {
+            ChoiceCaptionCase{"Значення", "Представлення"},
+            ChoiceCaptionCase{"Value", "Presentation"},
+            ChoiceCaptionCase{"custom & \"value\"\t\r\n", "<custom>"},
+            ChoiceCaptionCase{"", "Представление"},
+            ChoiceCaptionCase{"Значение", "Представление"}}) {
+        auto native = native_choices;
+        native.items[1].items[1].items[3] = list_stream::ListValue::string_atom(captions.value);
+        native.items[1].items[2].items[3] = list_stream::ListValue::string_atom(captions.presentation);
+        auto localized = empty_type_encoded.value();
+        auto& properties = localized.items[1].items[2].items[2].items[1].items[2].items[1];
+        properties.items[25].atom = "1";
+        properties.items.insert(properties.items.begin() + 26, native);
+        const auto loaded = form_stream::decode_document(localized, "LocalizedChoiceList");
+        expect(loaded.ok() && loaded.value().reconstruction_complete(),
+            "Localized ChoiceList must decode without losing its native captions");
+        const auto xml = source::serialize_form_xml(loaded.value());
+        expect(xml.ok(), "Localized ChoiceList must serialize as XML");
+        if (captions.value == "Значение")
+            expect(xml.value().find("valueColumnCaption=") == std::string::npos,
+                "Default Russian caption must not alter legacy XML");
+        else
+            expect(xml.value().find("valueColumnCaption=") != std::string::npos,
+                "Non-default captions must be explicitly persisted");
+        const auto parsed = source::parse_form_xml(xml.value());
+        expect(parsed.ok(), "Localized ChoiceList XML must parse");
+        const auto& choices = *std::get<model::ChoiceFieldPayload>(
+            parsed.value().find_control(model::ObjectId{2})->payload).choices;
+        expect(choices.value_column_caption == captions.value &&
+            choices.presentation_column_caption == captions.presentation,
+            "XML must preserve the precise original Unicode captions, including whitespace and empty strings");
+        const auto rebuilt = form_stream::encode_document(parsed.value());
+        expect(rebuilt.ok() && list_stream::dump_compact(choice_record(rebuilt.value()).items[2].items[1].items[26]) ==
+            list_stream::dump_compact(native), "Localized ChoiceList must rebuild the complete native table without drift");
+    }
+    for (const auto slot : {1u, 3u}) {
+        auto invalid = empty_type_encoded.value();
+        auto& properties = invalid.items[1].items[2].items[2].items[1].items[2].items[1];
+        auto columns = native_choices;
+        columns.items[1].items[1].items[slot] = list_stream::ListValue::raw_atom("0");
+        properties.items[25].atom = "1";
+        properties.items.insert(properties.items.begin() + 26, std::move(columns));
+        const auto decoded = form_stream::decode_document(invalid, "MalformedChoiceList");
+        expect(!decoded.ok() || !decoded.value().reconstruction_complete(),
+            "Malformed column identity or non-string caption must still fail closed");
     }
 
     auto unbound_encoded = form_stream::encode_document(make_document(std::nullopt, true, false, false));

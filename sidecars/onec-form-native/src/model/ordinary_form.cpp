@@ -4171,7 +4171,13 @@ ValidationReport OrdinaryFormDocument::validate() const {
     check_property_values(form_.panel.properties, [](PropertyId id) { return metamodel::find_property(ControlKind::panel, id); });
     const auto check_choice_list = [&](ObjectId owner, const ChoiceFieldList& choices) {
         std::set<std::uint32_t> ids;
-        bool valid = choices.value_column_width >= 0 && choices.presentation_column_width >= 0;
+        const auto valid_caption = [](std::string_view text) {
+            return valid_typed_utf8(text) && std::ranges::none_of(text, [](unsigned char character) {
+                return character < 0x20 && character != '\t' && character != '\r' && character != '\n';
+            }) && text.find("\xef\xbf\xbe") == std::string_view::npos && text.find("\xef\xbf\xbf") == std::string_view::npos;
+        };
+        bool valid = choices.value_column_width >= 0 && choices.presentation_column_width >= 0 &&
+            valid_caption(choices.value_column_caption) && valid_caption(choices.presentation_column_caption);
         for (const auto& item : choices.items) {
             check_typed_value(item.value);
             valid = valid && ids.insert(item.id).second && valid_localized_string(item.presentation) &&
@@ -4179,7 +4185,7 @@ ValidationReport OrdinaryFormDocument::validate() const {
         }
         if (!valid)
             add_violation(report, InvariantCode::invalid_property, owner, {},
-                "ChoiceList has invalid column widths, item IDs or presentations");
+                "ChoiceList has invalid column widths, captions, item IDs or presentations");
     };
     for (const auto& control : collections_.controls) {
         const auto resolve = [&](PropertyId id) { return metamodel::find_property(control, id); };

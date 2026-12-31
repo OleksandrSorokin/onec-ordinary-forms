@@ -8529,12 +8529,12 @@ model::ValueListValue decode_value_list_body(const LV& value, std::string_view p
 
 constexpr std::string_view choice_presentation_guid = "87024738-fc2a-4436-ada1-df79d395c424";
 
-LV choice_list_columns(std::int32_t value_width, std::int32_t presentation_width) {
+LV choice_list_columns(const model::ChoiceFieldList& choices) {
     return list({raw("2"), list({raw("0"), string_value("Value"), list({string_value("Pattern")}),
-        string_value("Значение"), raw(std::to_string(value_width))}),
+        string_value(choices.value_column_caption), raw(std::to_string(choices.value_column_width))}),
         list({raw("1"), string_value("Presentation"), list({string_value("Pattern"),
             list({string_value("#"), raw(std::string(choice_presentation_guid))})}),
-            string_value("Представление"), raw(std::to_string(presentation_width))})});
+            string_value(choices.presentation_column_caption), raw(std::to_string(choices.presentation_column_width))})});
 }
 
 model::ChoiceFieldList decode_choice_list(const LV& value, std::string_view path) {
@@ -8561,7 +8561,14 @@ model::ChoiceFieldList decode_choice_list(const LV& value, std::string_view path
     };
     result.value_column_width = read_width(1);
     result.presentation_column_width = read_width(2);
-    require_exact(columns, choice_list_columns(result.value_column_width, result.presentation_column_width),
+    // Column identities, type patterns and ordering are structural; display captions are localized data.
+    const auto read_caption = [&](std::size_t index) {
+        const auto entry_path = child_path(column_path, index);
+        return string_atom(at(columns.items[index], 3, entry_path), child_path(entry_path, 3));
+    };
+    result.value_column_caption = read_caption(1);
+    result.presentation_column_caption = read_caption(2);
+    require_exact(columns, choice_list_columns(result),
         column_path, "ChoiceList must have native Value and Presentation columns");
     const auto table_path = child_path(path, 2);
     const auto& table = value.items[2];
@@ -8639,7 +8646,7 @@ LV encode_choice_list(const model::ChoiceFieldList& value, std::string_view path
             encoded_typed_value(item.value, path), wrap_typed_object(choice_presentation_guid, list(std::move(translation))), raw("0")}));
     }
     const auto last_id = value.last_assigned_id ? static_cast<std::int64_t>(*value.last_assigned_id) : highest_id;
-    return list({raw("9"), choice_list_columns(value.value_column_width, value.presentation_column_width),
+    return list({raw("9"), choice_list_columns(value),
         list({raw("2"), raw("2"), raw("0"), raw("0"), raw("1"), raw("1"), list(std::move(rows)),
             raw("-1"), raw(std::to_string(last_id))}), list({raw("0"), raw("0")})});
 }

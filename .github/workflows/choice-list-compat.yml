@@ -1,0 +1,74 @@
+name: ChoiceList compatibility candidate
+
+on:
+  push:
+    branches: [uk-choice-captions]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows x64 build and regression tests
+    runs-on: windows-2022
+    timeout-minutes: 50
+    env:
+      VCPKG_DISABLE_METRICS: '1'
+      VCPKG_MAX_CONCURRENCY: '2'
+      CMAKE_BUILD_PARALLEL_LEVEL: '2'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - name: Build against pinned dependencies
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $manifest = Get-Content vcpkg.json -Raw | ConvertFrom-Json
+          $vcpkg = Join-Path $env:RUNNER_TEMP 'vcpkg-oof'
+          git clone --quiet https://github.com/microsoft/vcpkg.git $vcpkg
+          git -C $vcpkg checkout --quiet $manifest.'builtin-baseline'
+          & "$vcpkg/bootstrap-vcpkg.bat" -disableMetrics
+          cmake -S . -B build -T ClangCL -DOOF_PORTABLE=ON -DBUILD_TESTING=ON "-DCMAKE_TOOLCHAIN_FILE=$vcpkg/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static
+          cmake --build build --config Release --parallel 2
+
+      - name: Run all tests
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          ctest --test-dir build -C Release --output-on-failure --parallel 2 --timeout 240
+
+      - name: Prepare candidate and verify its version
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $exe = 'build/sidecars/onec-form-native/Release/oof.exe'
+          if ((& $exe --version).Trim() -ne 'oof 1.0.0-rc.7.uk.1') { throw 'Wrong candidate version' }
+          New-Item -ItemType Directory 'candidate/licenses' -Force | Out-Null
+          Copy-Item $exe 'candidate/oof.exe'
+          Copy-Item LICENSE,README.md 'candidate/'
+          Copy-Item schemas 'candidate/schemas' -Recurse
+          Copy-Item docs/choice-list-localization.md 'candidate/'
+          foreach ($dependency in 'icu','libxml2','zlib','libiconv') {
+            $notice = "build/vcpkg_installed/x64-windows-static/share/$dependency/copyright"
+            if (!(Test-Path -LiteralPath $notice)) { throw "Missing license for $dependency" }
+            Copy-Item -LiteralPath $notice -Destination "candidate/licenses/$dependency.txt"
+          }
+          $root=(Resolve-Path candidate).Path
+          $lines=Get-ChildItem candidate -Recurse -File | Sort-Object FullName | ForEach-Object {
+            "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.FullName.Substring($root.Length+1).Replace('\','/'))"
+          }
+          $lines | Set-Content 'candidate/SHA256SUMS' -Encoding ascii
+          Compress-Archive -Path candidate/* -DestinationPath oof-windows-candidate.zip
+          (Get-FileHash oof-windows-candidate.zip -Algorithm SHA256).Hash | Set-Content oof-windows-candidate.zip.sha256 -Encoding ascii
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: oof-windows-uk-candidate
+          path: |
+            oof-windows-candidate.zip
+            oof-windows-candidate.zip.sha256
+          if-no-files-found: error
+          retention-days: 14

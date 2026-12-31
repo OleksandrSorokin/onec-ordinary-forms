@@ -3914,6 +3914,10 @@ private:
             list.presentation_column_width = parse_integer<std::int32_t>(*width, child, "presentationColumnWidth", id_text);
         if (const auto id = optional_attribute(child, "lastAssignedId"))
             list.last_assigned_id = parse_integer<std::uint32_t>(*id, child, "lastAssignedId", id_text);
+        if (const auto caption = optional_attribute(child, "valueColumnCaption"))
+            list.value_column_caption = *caption;
+        if (const auto caption = optional_attribute(child, "presentationColumnCaption"))
+            list.presentation_column_caption = *caption;
         for (auto* item : element_children(child)) {
             const auto fields = element_children(item);
             const auto item_id = parse_integer<std::uint32_t>(required_attribute(item, "id", id_text), item, "id", id_text);
@@ -7921,6 +7925,10 @@ private:
         if (choices.last_assigned_id && (choices.items.empty() ||
             std::ranges::max_element(choices.items, {}, &model::ChoiceFieldItem::id)->id != *choices.last_assigned_id))
             attributes.emplace_back("lastAssignedId", std::to_string(*choices.last_assigned_id));
+        if (choices.value_column_caption != model::ChoiceFieldList::default_value_column_caption)
+            attributes.emplace_back("valueColumnCaption", choices.value_column_caption);
+        if (choices.presentation_column_caption != model::ChoiceFieldList::default_presentation_column_caption)
+            attributes.emplace_back("presentationColumnCaption", choices.presentation_column_caption);
         writer_.open("ChoiceList", attributes);
         for (const auto& item : choices.items) {
             writer_.open("Item", {{"id", std::to_string(item.id)}});

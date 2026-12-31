@@ -1053,6 +1053,8 @@ void append_value_types(std::string& output) {
     <xs:attribute name="valueColumnWidth" type="xs:nonNegativeInteger"/>
     <xs:attribute name="presentationColumnWidth" type="xs:nonNegativeInteger"/>
     <xs:attribute name="lastAssignedId" type="xs:unsignedInt"/>
+    <xs:attribute name="valueColumnCaption" type="xs:string"/>
+    <xs:attribute name="presentationColumnCaption" type="xs:string"/>
   </xs:complexType>
   <xs:complexType name="ChartPointType">
     <xs:sequence>

@@ -1,5 +1,7 @@
 # onec-ordinary-forms
 
+> **Experimental localization fork (1.0.0-rc.7.uk.1).** Based on upstream commit `4d83d769904047a125bf80d5e7ffc652041fb100`. See [the localization change and validation scope](docs/choice-list-localization.md). Do not deploy this candidate until native platform tests pass. Original MIT license retained.
+
 [![CI](https://github.com/mussolene/onec-ordinary-forms/actions/workflows/ci.yml/badge.svg)](https://github.com/mussolene/onec-ordinary-forms/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 

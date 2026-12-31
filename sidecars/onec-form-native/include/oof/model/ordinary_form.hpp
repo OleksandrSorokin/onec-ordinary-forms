@@ -1323,6 +1323,10 @@ struct ChoiceFieldList {
     std::int32_t value_column_width = 10;
     std::int32_t presentation_column_width = 10;
     std::optional<std::uint32_t> last_assigned_id;
+    static constexpr std::string_view default_value_column_caption = "Значение";
+    static constexpr std::string_view default_presentation_column_caption = "Представление";
+    std::string value_column_caption{default_value_column_caption};
+    std::string presentation_column_caption{default_presentation_column_caption};
 };
 struct ChoiceFieldPayload final : TypedControlPayload<ControlKind::choice_field> {
     std::optional<ChoiceFieldList> choices;
