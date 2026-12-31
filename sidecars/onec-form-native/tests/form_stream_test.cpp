@@ -11519,6 +11519,58 @@ void test_form_caption_picture() {
     }
 }
 
+void test_legacy_empty_library_picture_identity() {
+    constexpr std::string_view xml = R"XML(<Form id="1" name="EmptyLibraryPicture" ordinaryFormVersion="2.1"><ChildItems>
+      <Button id="2" name="EmptyPicture"><Position/><Picture transparent="true" emptyLibraryIdentity="true"/></Button>
+    </ChildItems></Form>)XML";
+    const auto source_document = source::parse_form_xml(xml);
+    expect(source_document.ok(), "named legacy empty library identity parses");
+    const auto encoded = form_stream::encode_document(source_document.value());
+    expect(encoded.ok(), "named legacy empty library identity encodes");
+    const std::string record = R"LIST({4,1,{0},"",-1,-1,1,0,""})LIST";
+    std::function<list_stream::ListValue*(list_stream::ListValue&)> find = [&](auto& root) -> list_stream::ListValue* {
+        if (list_stream::dump_compact(root) == record) return &root;
+        for (auto& child : root.items) if (auto* found = find(child)) return found;
+        return nullptr;
+    };
+    auto stored = encoded.value();
+    expect(find(stored) != nullptr, "native library kind one is not normalized to kind zero");
+    for (const bool legacy : {false, true}) {
+        auto input = encoded.value();
+        auto* marker = find(input);
+        expect(marker != nullptr, "locate synthetic picture record");
+        if (legacy) {
+            marker->items[0] = list_stream::ListValue::raw_atom("3");
+            marker->items.pop_back();
+        }
+        const auto decoded = form_stream::decode_document(input, "EmptyLibraryPicture");
+        expect(decoded.ok() && decoded.value().reconstruction_complete(), "observed null library descriptor decodes strictly");
+        expect(decoded.value().assets().empty(), "legacy null library ID must not invent a picture asset");
+        const auto named = source::serialize_form_xml(decoded.value());
+        expect(named.ok() && named.value().find("emptyLibraryIdentity=\"true\"") != std::string::npos,
+            "legacy null library ID has an explicit named marker");
+        const auto detached = source::parse_form_xml(named.value());
+        expect(detached.ok(), "named legacy picture parses independently");
+        const auto rebuilt = form_stream::encode_document(detached.value());
+        expect(rebuilt.ok() && list_stream::dump_compact(rebuilt.value()) == list_stream::dump_compact(encoded.value()),
+            "independent rebuild retains the exact canonical native library kind and identity");
+    }
+    auto wrong_transparency = encoded.value();
+    find(wrong_transparency)->items[6] = list_stream::ListValue::raw_atom("0");
+    expect(!form_stream::decode_document(wrong_transparency, "EmptyLibraryPicture"),
+        "unobserved null library descriptor flags must still fail");
+    auto unknown_id = encoded.value();
+    find(unknown_id)->items[2].items[0] = list_stream::ListValue::raw_atom("123456789");
+    expect(!form_stream::decode_document(unknown_id, "EmptyLibraryPicture"), "unknown numeric library IDs remain rejected");
+    for (const auto attrs : {"emptyLibraryIdentity=\"true\"", "emptyLibraryIdentity=\"false\" transparent=\"true\"",
+         "emptyLibraryIdentity=\"true\" transparent=\"true\" standardName=\"PictureLib.AccountingRegister\"",
+         "emptyLibraryIdentity=\"true\" transparent=\"true\" transparentX=\"0\""}) {
+        const auto invalid = std::string("<Form id=\"1\" name=\"Bad\" ordinaryFormVersion=\"2.1\"><ChildItems><Button id=\"2\" name=\"Bad\"><Position/><Picture ") +
+            attrs + "/></Button></ChildItems></Form>";
+        expect(!source::parse_form_xml(invalid), "inconsistent empty library picture XML is rejected");
+    }
+}
+
 void test_all_standard_button_pictures_round_trip_without_assets() {
     const auto descriptors = model::metamodel::standard_picture_descriptors();
     expect(descriptors.size() == 294, "the complete sanitized standard picture catalog must be present");
@@ -31863,6 +31915,9 @@ void test_legacy_root_owner21_decoding() {
     }
     auto nonempty_picture = legacy_payload;
     nonempty_picture.items[1].items[2].items[1].items[1].items[8].items[2].items[1] = list_stream::ListValue::raw_atom("1");
+    // Kind one with exact null numeric identity is now a native-verified named reference.
+    // Keep this regression negative using an actually unrepresented library identity.
+    nonempty_picture.items[1].items[2].items[1].items[1].items[8].items[2].items[2].items[0] = list_stream::ListValue::raw_atom("123456789");
     const auto incomplete_picture = form_stream::decode_document(nonempty_picture, "Empty");
     expect(incomplete_picture.ok() && !incomplete_picture.value().reconstruction_complete(),
         "Непредставленная картинка корневой панели должна отмечать неполную модель");
@@ -37855,6 +37910,7 @@ int main() {
         test_form_caption_picture();
         test_form_caption_picture_assets();
         test_caption_picture_asset_lifecycle();
+        test_legacy_empty_library_picture_identity();
         test_all_standard_button_pictures_round_trip_without_assets();
         test_button_external_picture_assets_round_trip();
         test_picture_transparency_and_identity_round_trip();

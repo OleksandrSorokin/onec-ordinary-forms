@@ -1185,6 +1185,21 @@ model::PictureRef parse_picture_reference(
             fail("OOF2003", node, std::string(object_id), std::string(property), "transparency coordinates at least -1", {}, "Invalid picture transparency coordinates");
         return reference;
     };
+    if (const auto empty_library = optional_attribute(node, "emptyLibraryIdentity")) {
+        if (!parse_boolean(*empty_library, node, property, object_id) ||
+            optional_attribute(node, "standardName") || optional_attribute(node, "commonPicture") ||
+            optional_attribute(node, "resourceUri") || optional_attribute(node, "fragmentX") ||
+            optional_attribute(node, "fragmentY") || !node_text(node).empty())
+            fail("OOF2003", node, std::string(object_id), std::string(property),
+                "one explicit legacy empty library identity", {}, "Empty library picture identity is inconsistent");
+        model::PictureRef reference;
+        reference.empty_library_identity = true;
+        reference = transparency(std::move(reference));
+        if (reference.transparent_x != -1 || reference.transparent_y != -1 || !reference.transparent)
+            fail("OOF2003", node, std::string(object_id), std::string(property),
+                "exact legacy empty library picture", {}, "Empty library picture identity is inconsistent");
+        return reference;
+    }
     const auto resource_uri = optional_attribute(node, "resourceUri");
     const auto fragment_x = optional_attribute(node, "fragmentX");
     const auto fragment_y = optional_attribute(node, "fragmentY");
@@ -3331,7 +3346,7 @@ private:
                     case mm::ValueCodec::line: allowed = "|type|member|width|gap|"; break;
                     case mm::ValueCodec::border: allowed = "|kind|borderType|width|styleName|styleObjectId|styleUuid|"; break;
                     case mm::ValueCodec::enumeration: allowed = "|type|member|"; break;
-                    case mm::ValueCodec::picture: allowed = "|standardName|commonPicture|transparent|transparentX|transparentY|"; break;
+                    case mm::ValueCodec::picture: allowed = "|standardName|commonPicture|emptyLibraryIdentity|transparent|transparentX|transparentY|"; break;
                     default: break;
                 }
                 const bool font = property->value_codec == mm::ValueCodec::font;
@@ -5781,6 +5796,15 @@ private:
         if (reference.transparent_x != -1) attributes.emplace_back("transparentX", std::to_string(reference.transparent_x));
         if (reference.transparent_y != -1) attributes.emplace_back("transparentY", std::to_string(reference.transparent_y));
         if (reference.transparent) attributes.emplace_back("transparent", "true");
+        if (reference.empty_library_identity) {
+            if (reference.asset.id() || reference.standard_name || reference.common_picture || reference.resource ||
+                reference.transparent_x != -1 || reference.transparent_y != -1 || !reference.transparent)
+                serialization_fail(std::string(object_id), std::string(element_name),
+                    "exact legacy empty library picture", {}, "Empty library picture identity is inconsistent");
+            attributes.emplace_back("emptyLibraryIdentity", "true");
+            writer_.empty(element_name, attributes);
+            return;
+        }
         if (reference.resource) {
             const auto& resource = *reference.resource;
             if (reference.common_picture || reference.standard_name || reference.asset.id() || !resource.has_platform_uri())

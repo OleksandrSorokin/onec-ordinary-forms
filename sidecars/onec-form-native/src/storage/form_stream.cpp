@@ -8217,10 +8217,16 @@ LV encode_standard_button_picture(const model::metamodel::StandardPictureDescrip
 
 LV encode_picture_reference(const model::PictureRef& reference, std::string_view path) {
     const int targets = reference.standard_name.has_value() + reference.common_picture.has_value() +
-        reference.resource.has_value();
+        reference.resource.has_value() + reference.empty_library_identity;
     if (reference.asset.id() || targets != 1)
         fail("OOF1122", std::string(path), "one named picture target", {}, "Picture reference has inconsistent targets");
     LV picture;
+    if (reference.empty_library_identity) {
+        if (reference.transparent_x != -1 || reference.transparent_y != -1 || !reference.transparent)
+            fail("OOF1122", std::string(path), "exact legacy empty library picture", {}, "Empty library picture identity is inconsistent");
+        return list({raw("4"), raw("1"), list({raw("0")}), string_value(""),
+            raw("-1"), raw("-1"), raw("1"), raw("0"), string_value("")});
+    }
     if (reference.resource) {
         const auto& resource = *reference.resource;
         if (!resource.has_platform_uri())
@@ -8295,6 +8301,17 @@ std::optional<DecodedPictureDescriptor> decode_button_picture(const LV& source, 
     }
     const auto& value = upgraded ? *upgraded : source;
     if (is_empty_picture_descriptor(value)) return std::nullopt;
+    // The platform retains this exact kind-one null identity on native export.
+    // Do not confuse it with a missing picture or allow unknown library IDs.
+    if (same_list_value(value, list({raw("4"), raw("1"), list({raw("0")}), string_value(""),
+        raw("-1"), raw("-1"), raw("1"), raw("0"), string_value("")}))) {
+        model::PictureRef reference;
+        reference.empty_library_identity = true;
+        reference.transparent = true;
+        DecodedPictureDescriptor picture;
+        picture.reference = std::move(reference);
+        return picture;
+    }
     if (value.items.size() >= 2 && value.items[0].atom == "4" && value.items[1].atom == "1") {
         require_arity(value, 9, path);
         require_raw_constant(value.items[0], "4", child_path(path, 0));

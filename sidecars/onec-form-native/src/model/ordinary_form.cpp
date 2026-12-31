@@ -703,6 +703,9 @@ bool valid_typed_uuid(std::string_view uuid) noexcept;
 
 bool valid_named_picture_reference(const PictureRef& picture) noexcept {
     if (picture.asset.id() || picture.transparent_x < -1 || picture.transparent_y < -1) return false;
+    if (picture.empty_library_identity)
+        return !picture.standard_name && !picture.common_picture && !picture.resource &&
+            picture.transparent_x == -1 && picture.transparent_y == -1 && picture.transparent;
     if (picture.resource)
         return !picture.standard_name && !picture.common_picture && picture.resource->has_platform_uri();
     if (picture.common_picture)

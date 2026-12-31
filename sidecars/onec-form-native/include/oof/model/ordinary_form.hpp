@@ -663,9 +663,12 @@ struct PictureRef {
     std::int64_t transparent_y = -1;
     bool transparent = false;
     std::optional<ResourcePictureRef> resource = std::nullopt;
+    // Native legacy library-kind record with the null numeric identity.
+    // This is distinct from a kind-zero absent picture.
+    bool empty_library_identity = false;
 
     [[nodiscard]] bool has_named_target() const noexcept {
-        return standard_name || common_picture || resource;
+        return standard_name || common_picture || resource || empty_library_identity;
     }
 
     friend bool operator==(const PictureRef&, const PictureRef&) = default;

@@ -84,12 +84,33 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $exe = 'build/sidecars/onec-form-native/Release/oof.exe'
-          if ((& $exe --version).Trim() -ne 'oof 1.0.0-rc.7.uk.5') { throw 'Wrong candidate version' }
+          if ((& $exe --version).Trim() -ne 'oof 1.0.0-rc.7.uk.6') { throw 'Wrong candidate version' }
           New-Item -ItemType Directory 'candidate/licenses' -Force | Out-Null
           Copy-Item $exe 'candidate/oof.exe'
           Copy-Item LICENSE,README.md 'candidate/'
           Copy-Item schemas 'candidate/schemas' -Recurse
+          Copy-Item docs 'candidate/docs' -Recurse
           Copy-Item docs/choice-list-localization.md 'candidate/'
+          New-Item -ItemType Directory 'candidate/examples/fixtures' -Force | Out-Null
+          Copy-Item examples/fixtures/minimal 'candidate/examples/fixtures/minimal' -Recurse
+          @(
+            "Version: $((& $exe --version).Trim())"
+            "Commit: $env:GITHUB_SHA"
+            "CI: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
+          ) | Set-Content 'candidate/CANDIDATE.txt' -Encoding ascii
+          foreach ($required in 'README.md','docs/legacy-compatibility.md','docs/choice-list-localization.md','examples/fixtures/minimal/Form.xml','examples/fixtures/minimal/Form/Module.bsl','CANDIDATE.txt') {
+            if (!(Test-Path -LiteralPath "candidate/$required" -PathType Leaf)) { throw "Missing package file: $required" }
+          }
+          # Exercise the actual packaged executable and public quick-start fixture.
+          $smoke = Join-Path $env:RUNNER_TEMP 'oof-package-smoke'
+          New-Item -ItemType Directory "$smoke/first","$smoke/second" -Force | Out-Null
+          & 'candidate/oof.exe' build 'candidate/examples/fixtures/minimal/Form.xml' "$smoke/Form.bin" --json
+          & 'candidate/oof.exe' dump "$smoke/Form.bin" "$smoke/first/Form.xml" --json
+          & 'candidate/oof.exe' build "$smoke/first/Form.xml" "$smoke/Rebuilt.bin" --json
+          & 'candidate/oof.exe' dump "$smoke/Rebuilt.bin" "$smoke/second/Form.xml" --json
+          foreach ($relative in 'Form.xml','Form/Module.bsl') {
+            if ((Get-FileHash "$smoke/first/$relative").Hash -ne (Get-FileHash "$smoke/second/$relative").Hash) { throw "Package round-trip differs: $relative" }
+          }
           foreach ($dependency in 'icu','libxml2','zlib','libiconv') {
             $notice = "build/vcpkg_installed/x64-windows-static/share/$dependency/copyright"
             if (!(Test-Path -LiteralPath $notice)) { throw "Missing license for $dependency" }

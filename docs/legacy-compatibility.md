@@ -29,6 +29,14 @@ conversion instead of being silently discarded.
   allowing a dangling reference in a populated catalogue. Unresolved markers
   in other contexts, or with a zero identifier, remain invalid.
 
+- A legacy library-kind picture descriptor can contain the zero numeric
+  identity with empty names, default transparency coordinates, transparency
+  enabled and no fragment. It is preserved as
+  `<Picture transparent="true" emptyLibraryIdentity="true"/>` (or the named
+  picture property for that owner). It is not an asset or a kind-zero absent
+  picture. Other null-library flags, missing or unknown nonzero identities,
+  or mixed targets continue to fail strict validation.
+
 ## Native test witness
 
 On platform 8.3.20.1549, an independently authored synthetic ordinary form with
@@ -50,6 +58,19 @@ coordinates, both type domains/qualifiers, both explicit values and their
 editor properties remained semantically identical. Designer inserted its
 standard page and language settings; the strict readback retained those
 too. An independent named build/redump of that readback was byte-identical.
+
+A third synthetic form contained a named drawing registry entry with an
+unresolved positive drawing ID and an empty catalogue. Designer 8.3.20.1549
+compiled and re-exported it successfully. The original name, ID, and explicit
+unresolved state were retained on strict readback; independent named build
+and strict redump were identical. No drawing object was fabricated.
+
+A fourth synthetic form had one default picture descriptor changed to the
+observed library-kind zero numeric identity. Designer 8.3.20.1549 retained
+the exact kind-one descriptor on successful external build and export.
+Strict readback exposed its named `TitlePicture` marker, and independent
+build/redump preserved the same named package and native descriptor.
+Unknown or malformed picture identities remain rejected.
 
 A source fixture can be recreated using the above named attributes and a
 minimal synthetic ordinary external data processor, without real configuration
