@@ -1577,6 +1577,16 @@ bool input_field_reference_type_compatible(
         if (family == families.end() || declared[family - families.begin()]) return false;
         declared[family - families.begin()] = true;
     }
+    // A characteristic is a runtime-selected member of its metadata value
+    // domain. Older Designer versions persisted only the controllers needed
+    // by the actual editor, rather than every family in the characteristic's
+    // potential domain. Validate every persisted controller against that
+    // domain, but do not require absent controllers for other members.
+    const auto* characteristic = metadata && type.entries.size() == 1 &&
+            is_nominal_input_type(type.entries.front())
+        ? metadata->lookup_type(*type.entries.front().type_uuid) : nullptr;
+    const bool dynamic_characteristic = allow_string_context && characteristic &&
+        characteristic->name.starts_with("Characteristic.") && characteristic->type_set.has_value();
     std::array<bool, families.size()> matched{};
     bool unresolved_type_set = false;
     bool matched_system_enumeration = false;
@@ -1586,7 +1596,7 @@ bool input_field_reference_type_compatible(
         if (entry == TypeDomainEntry{.term = TypeDomainTerm::list}) return true;
         if (family) {
             const auto index = static_cast<std::size_t>(family - families.data());
-            if (!declared[index]) return false;
+            if (!declared[index]) return dynamic_characteristic;
             matched[index] = true;
             return true;
         }

@@ -10333,7 +10333,7 @@ ChartStorageLayout read_chart_storage_layout(const LV& info, const std::string& 
     require_list(info, path);
     const auto generation_path = child_path(path, 0);
     const auto generation = integer_atom<std::uint32_t>(at(info, 0, path), generation_path);
-    const bool short_layout = generation == 67 || generation == 68 || generation == 71;
+    const bool short_layout = generation == 67 || generation == 68 || generation == 70 || generation == 71;
     if (!short_layout && generation != 73 && generation != 75)
         fail("OOF1106", generation_path, "supported Chart generation", std::to_string(generation),
             "Chart storage generation is unsupported");
@@ -10349,9 +10349,9 @@ ChartStorageLayout read_chart_storage_layout(const LV& info, const std::string& 
         integer_atom<std::size_t>(at(info, owner_count_slot, path), child_path(path, owner_count_slot));
     const auto expected = chart_info_item_count(collections, path, trendline_owners, source_mode);
     const std::size_t missing_render = generation == 67 ? 5 : generation == 68 ? 3 : 0;
-    const std::size_t missing_tail = short_layout ? chart_extended_footer_size + (generation < 71 ? 5 : 3) :
+    const std::size_t missing_tail = short_layout ? chart_extended_footer_size + (generation < 70 ? 5 : generation == 70 ? 4 : 3) :
         has_color_footer ? 0 : chart_extended_footer_size;
-    const auto missing_tooltips = generation < 71 && !source_mode ? collections.series * collections.points : 0;
+    const auto missing_tooltips = generation < 70 && !source_mode ? collections.series * collections.points : 0;
     const auto stored = expected - missing_render - missing_tail - missing_tooltips;
     if ((has_events && stored == std::numeric_limits<std::size_t>::max()) ||
         info.items.size() != stored + has_events)
@@ -15119,7 +15119,7 @@ DecodedChartInfo decode_chart_info(const LV& header, const LV& original_info, co
         child_path(info_path, band_slot), available_items - chart_collection_items);
     decoded_collection_items += chart_collection_items + gauge_bands.size();
     LV info = historical ? std::move(*historical) : stored_info;
-    if (generation == 67 || generation == 68 || generation == 71) {
+    if (generation == 67 || generation == 68 || generation == 70 || generation == 71) {
         const auto cells = layout.source_mode ? 0 : series_count * point_count;
         const auto data_end = chart_data_end(collections, info_path, layout.source_mode) + layout.has_events;
         const auto style_start = data_end + canonical_chart_data_defaults().size() + layout.trendline_owners + collections.series_records();
@@ -15159,7 +15159,7 @@ DecodedChartInfo decode_chart_info(const LV& header, const LV& original_info, co
         info.items.insert(info.items.begin() + static_cast<std::ptrdiff_t>(render_end),
             render_defaults.end() - static_cast<std::ptrdiff_t>(layout.missing_render_fields), render_defaults.end());
         const auto tooltip_start = render_end + layout.missing_render_fields;
-        if (generation == 71) {
+        if (generation == 70 || generation == 71) {
             for (std::size_t i = 0; i < cells; ++i) {
                 auto& tooltip = info.items.at(tooltip_start + i);
                 require_arity(tooltip, 1, child_path(info_path, tooltip_start + i));

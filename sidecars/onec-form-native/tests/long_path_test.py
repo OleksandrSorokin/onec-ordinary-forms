@@ -31,9 +31,13 @@ root = Path(tempfile.mkdtemp(prefix="oof-long-path-"))
 try:
     ordinary = root / "ordinary"
     (ordinary / "Form").mkdir(parents=True)
+    (ordinary / "Form" / "Items" / "Logo").mkdir(parents=True)
+    picture = b"BM-test-picture-bytes"
+    (ordinary / "Form" / "Items" / "Logo" / "Picture.bmp").write_bytes(picture)
     (ordinary / "Form.xml").write_text(
-        '<Form id="1" name="Demo" ordinaryFormVersion="2.1"><ChildItems>'
-        '<Button id="2" name="Run"><Position/><Caption>Run</Caption></Button>'
+        '<Form id="1" name="Demo" ordinaryFormVersion="2.1">'
+        '<PictureAssets><PictureAsset id="42" relativePath="Items/Logo/Picture.bmp" format="bmp" transparent="true"/></PictureAssets><ChildItems>'
+        '<Button id="2" name="Logo"><Position/><Picture>42</Picture></Button>'
         '</ChildItems></Form>', encoding="utf-8")
     (ordinary / "Form" / "Module.bsl").write_bytes(b"// synthetic\n")
     run("build", ordinary / "Form.xml", root / "seed.bin")
@@ -53,8 +57,9 @@ try:
     for cmd, src, dst in [("dump",tree,decoded),("build",decoded,built),("dump",built,redumped)]:
         r = run(cmd, src, dst)
         assert r["convertedForms"] == 1 and r.get("failedForms", 0) == 0, r
-    for relpath in (rel / "Form.xml", rel / "Form" / "Module.bsl"):
+    for relpath in (rel / "Form.xml", rel / "Form" / "Module.bsl", rel / "Form" / "Items" / "Logo" / "Picture.bmp"):
         assert io(decoded / relpath).read_bytes() == io(redumped / relpath).read_bytes()
+    assert io(decoded / rel / "Form" / "Items" / "Logo" / "Picture.bmp").read_bytes() == picture
     assert io(form).read_bytes() == input_hash
     assert io(redumped / aux.relative_to(tree)).read_text(encoding="utf-8") == "keep"
 

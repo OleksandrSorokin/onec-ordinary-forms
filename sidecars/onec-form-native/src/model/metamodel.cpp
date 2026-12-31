@@ -4404,7 +4404,7 @@ std::span<const TableSourceExtensionDescriptor> table_source_extension_descripto
     static constexpr std::array enum_fields{TableSourceFieldDescriptor{"Ref", -2, u8"Ссылка"}};
     static constexpr std::array exchange_plan_generations{StorageRecordLayout{"1", 6}};
     static constexpr std::array accounts_generations{StorageRecordLayout{"1", 8}, StorageRecordLayout{"2", 9}};
-    static constexpr std::array calculation_type_generations{StorageRecordLayout{"2", 6}};
+    static constexpr std::array calculation_type_generations{StorageRecordLayout{"1", 5}, StorageRecordLayout{"2", 6}};
     static constexpr std::array task_generations{StorageRecordLayout{"3", 7}};
     static constexpr std::array process_generations{StorageRecordLayout{"1", 5}};
     static constexpr std::array register_generations{StorageRecordLayout{"1", 3}};

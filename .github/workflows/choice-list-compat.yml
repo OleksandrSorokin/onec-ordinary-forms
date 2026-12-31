@@ -76,7 +76,7 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $exe = 'build/sidecars/onec-form-native/Release/oof.exe'
-          if ((& $exe --version).Trim() -ne 'oof 1.0.0-rc.7.uk.2') { throw 'Wrong candidate version' }
+          if ((& $exe --version).Trim() -ne 'oof 1.0.0-rc.7.uk.3') { throw 'Wrong candidate version' }
           New-Item -ItemType Directory 'candidate/licenses' -Force | Out-Null
           Copy-Item $exe 'candidate/oof.exe'
           Copy-Item LICENSE,README.md 'candidate/'

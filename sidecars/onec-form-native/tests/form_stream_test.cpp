@@ -1458,6 +1458,54 @@ void test_catalog_table_source_metadata_context() {
     }
 }
 
+void test_calculation_type_list_source_generation() {
+    const auto authored = source::parse_form_xml(R"XML(
+      <Form id="1" name="CalculationList" ordinaryFormVersion="2.1">
+        <Attributes><Attribute id="2" name="Rows"><TypeDomain>
+          <Entry term="object" typeUuid="11111111-1111-1111-1111-111111111111"/>
+        </TypeDomain></Attribute></Attributes>
+        <ChildItems><Table id="3" name="Rows"><DataPath attributeId="2"/><Position/><Columns>
+          <Column name="Code" id="0"><Source><MetadataField name="Code"/></Source><Header/></Column>
+        </Columns><CalculationTypeListTableExtension/></Table></ChildItems>
+      </Form>)XML");
+    expect(authored.ok(), authored ? "calculation source fixture parses" : authored.diagnostics().front().message);
+    if (!authored) return;
+    auto modern = form_stream::encode_document(authored.value());
+    expect(modern.ok(), modern ? "calculation source fixture encodes" : modern.diagnostics().front().message);
+    if (!modern) return;
+    const auto extension = model::metamodel::find_table_source_extension(model::TableSourceExtensionKind::calculation_type_list);
+    expect(extension != nullptr, "calculation source descriptor exists");
+    if (!extension) return;
+    auto legacy = modern.value();
+    auto* table = find_record_with_guid(legacy, model::metamodel::descriptor_for(model::ControlKind::table).guid);
+    expect(table != nullptr, "calculation source fixture contains Table");
+    if (!table) return;
+    auto& props = table->items[2].items[3].items[1].items;
+    expect(props.size() == 6 && props[0].atom == "2", "current CalculationTypeList source record uses v2/6");
+    if (props.size() != 6) return;
+    props[0].atom = "1";
+    props.pop_back();
+    auto decoded = form_stream::decode_document(legacy, "CalculationList");
+    expect(decoded && decoded.value().reconstruction_complete(),
+        decoded ? "v1 source has complete named model" : decoded.diagnostics().front().message);
+    if (!decoded || !decoded.value().reconstruction_complete()) return;
+    auto named = source::serialize_form_xml(decoded.value());
+    expect(named.ok(), "old CalculationTypeList source serializes");
+    if (!named) return;
+    auto parsed = source::parse_form_xml(named.value());
+    expect(parsed.ok(), "old CalculationTypeList source reparses");
+    if (!parsed) return;
+    auto rebuilt = form_stream::encode_document(parsed.value());
+    expect(rebuilt && list_stream::dump_compact(rebuilt.value()) == list_stream::dump_compact(modern.value()),
+        "old CalculationTypeList source upgrades to the existing named default record");
+    for (const bool longer : {false, true}) {
+        auto malformed = legacy;
+        auto& bad = find_record_with_guid(malformed, model::metamodel::descriptor_for(model::ControlKind::table).guid)->items[2].items[3].items[1].items;
+        if (longer) bad.push_back(list_stream::ListValue::raw_atom("0")); else bad.pop_back();
+        expect(!form_stream::decode_document(malformed, "CalculationList"), "bad v1 arity is rejected");
+    }
+}
+
 void test_list_source_standard_fields() {
     const auto parsed = source::parse_form_xml(R"XML(
       <Form id="1" name="ListSourceFields" ordinaryFormVersion="2.1">
@@ -30238,6 +30286,74 @@ void test_chart_automatic_collection_modes() {
     }
 }
 
+void test_chart_storage_generation_70() {
+    // The legacy generation has full render settings, 1-field tooltip
+    // records, v1 scales, two-field series styles and only the first
+    // field of the 19-field current tail.
+    for (const bool populated : {false, true}) {
+        const std::string xml = std::string(
+            "<Form id=\"1\" name=\"Chart70\" ordinaryFormVersion=\"2.1\"><ChildItems>"
+            "<Chart id=\"2\" name=\"Chart\"><Position/>"
+            "<Series><ChartSeries id=\"2\"><Text>S</Text><Color kind=\"automatic\"/>"
+            "<Marker type=\"ChartMarkerType\" member=\"Auto\"/></ChartSeries></Series>") +
+            (populated ? "<Points><ChartPoint id=\"1\"><Text>P</Text><Color kind=\"automatic\"/></ChartPoint></Points>"
+                         "<Values><ChartValue seriesRef=\"2\" pointRef=\"1\"><Number>7</Number><ToolTip>Tip</ToolTip></ChartValue></Values>"
+                       : "<Points automaticCount=\"0\"/><Values/>") +
+            "</Chart></ChildItems></Form>";
+        auto authored = source::parse_form_xml(xml);
+        expect(authored.ok(), authored ? "Chart70 fixture parses" : authored.diagnostics().front().message);
+        if (!authored) continue;
+        auto modern = form_stream::encode_document(authored.value());
+        expect(modern.ok(), modern ? "Chart70 fixture encodes" : modern.diagnostics().front().message);
+        if (!modern) continue;
+        auto legacy = modern.value();
+        auto* chart = find_chart_record(legacy);
+        if (!chart) { expect(false, "Chart70 fixture has a Chart"); continue; }
+        auto& info = chart->items[3].items;
+        const std::size_t series_records = info[3].atom == "1" ? std::stoul(info[4].atom) + 1 : 0;
+        const auto points_slot = 6 + 11 * series_records;
+        const std::size_t point_records = info[points_slot - 1].atom == "1" ? std::stoul(info[points_slot].atom) : 0;
+        const auto middle = points_slot + 1 + 11 * point_records;
+        const std::size_t cells = std::stoul(info[4].atom) * std::stoul(info[points_slot].atom);
+        const auto data_end = middle + 100 + 3 * cells;
+        const auto owners = std::stoul(info[data_end + 23].atom);
+        const auto style_start = data_end + 24 + owners + series_records;
+        const auto series_start = style_start + 21 + point_records;
+        const auto render_start = series_start + series_records;
+        expect(info.size() == render_start + 38 + cells + 19, "canonical Chart tail and collection dimensions");
+        for (const auto& owner : model::metamodel::chart_scale_owner_descriptors()) {
+            if (owner.tail) continue;
+            auto& scale = info[style_start + owner.record_offset].items;
+            expect(scale[0].atom == "2" && scale.back().atom == "0", "scale has current default extra field");
+            scale[0].atom = "1";
+            scale.pop_back();
+        }
+        for (std::size_t i=0;i<series_records;++i) info[series_start+i].items.resize(2);
+        for (std::size_t i=0;i<cells;++i) info[render_start+38+i].items.resize(1);
+        info.resize(info.size()-18);
+        info[0].atom = "70";
+        auto restored = form_stream::decode_document(legacy, "Chart70");
+        expect(restored && restored.value().reconstruction_complete(),
+            restored ? "Chart70 restores a complete model" : restored.diagnostics().front().message);
+        if (!restored || !restored.value().reconstruction_complete()) continue;
+        auto named = source::serialize_form_xml(restored.value());
+        expect(named.ok(), "Chart70 named XML exports");
+        if (!named) continue;
+        auto parsed = source::parse_form_xml(named.value());
+        expect(parsed.ok(), "Chart70 named XML imports");
+        if (!parsed) continue;
+        auto rebuilt = form_stream::encode_document(parsed.value());
+        expect(rebuilt && list_stream::dump_compact(rebuilt.value()) == list_stream::dump_compact(modern.value()),
+            "Chart70 preserves named values, styles, and tooltips after independent rebuild");
+        for (const bool longer : {false, true}) {
+            auto corrupted = legacy;
+            auto& values = find_chart_record(corrupted)->items[3].items;
+            if (longer) values.push_back(list_stream::ListValue::raw_atom("0")); else values.pop_back();
+            expect(!form_stream::decode_document(corrupted, "Chart70"), "Chart70 rejects malformed dimensions");
+        }
+    }
+}
+
 void test_chart_automatic_collection_colors() {
     constexpr std::string_view xml = R"XML(<Form id="1" name="Main" ordinaryFormVersion="2.1"><ChildItems><Chart id="2" name="Auto"><Position/><Series><ChartSeries id="2"><Text>S</Text><Color kind="automatic"/><Marker type="ChartMarkerType" member="Auto"/></ChartSeries></Series><Points><ChartPoint id="1"><Text>P</Text><Color kind="automatic"/></ChartPoint></Points><Values><ChartValue seriesRef="2" pointRef="1"><Number>7</Number></ChartValue></Values></Chart></ChildItems></Form>)XML";
     auto document = source::parse_form_xml(xml);
@@ -33908,6 +34024,74 @@ void test_scalar_input_controller_placement() {
     }
 }
 
+void test_legacy_characteristic_column_controller_subset() {
+    const model::UuidValue catalog{"11111111-1111-4111-8111-111111111111"};
+    const model::UuidValue document{"22222222-2222-4222-8222-222222222222"};
+    const model::UuidValue enumeration{"33333333-3333-4333-8333-333333333333"};
+    const model::UuidValue characteristic{"44444444-4444-4444-8444-444444444444"};
+    const auto nominal = [](const model::UuidValue& uuid) {
+        model::TypeDomainEntry entry; entry.term = model::TypeDomainTerm::object; entry.type_uuid = uuid;
+        return entry;
+    };
+    auto build_xml = [](std::string_view type_uuid, std::string_view controllers) {
+        return std::string(R"XML(<Form id="1" name="CharacteristicColumn" ordinaryFormVersion="2.1">
+          <Attributes><Attribute id="2" name="Rows"><TypeDomain><Entry term="valueTable"/></TypeDomain></Attribute></Attributes>
+          <ChildItems><Table id="3" name="Grid"><DataPath attributeId="2"/><Position/><Columns>
+          <Column name="Value"><DataPath>Value</DataPath><Header/><Control type="InputField">
+          <ValueType><Entry term="object" typeUuid=")XML") + std::string(type_uuid) + R"XML("/></ValueType>)XML" +
+          std::string(controllers) + "</Control></Column></Columns></Table></ChildItems></Form>";
+    };
+    constexpr std::string_view catalog_controller =
+        "<CatalogInputFieldExtension><QuickChoice>true</QuickChoice></CatalogInputFieldExtension>";
+    for (const bool scalar : {false, true}) {
+        model::TypeDomainPatternValue expansion{{nominal(catalog), nominal(document)}};
+        if (scalar) {
+            expansion.entries.push_back(nominal(enumeration));
+            model::TypeDomainEntry text; text.term = model::TypeDomainTerm::string;
+            expansion.entries.push_back(text);
+        }
+        auto index = oof::MetadataContext::create({
+            {catalog, catalog, "CatalogRef.Items", "Ref"},
+            {document, document, "DocumentRef.Form", "Ref"},
+            {enumeration, enumeration, "EnumRef.Kinds", "Ref"},
+            {characteristic, characteristic, "Characteristic.Value", "Characteristic", expansion}}, {});
+        expect(index.ok(), "synthetic characteristic index must be valid");
+        if (!index) continue;
+        auto context = std::make_shared<const oof::MetadataContext>(index.take_value());
+        std::string controllers(catalog_controller);
+        if (scalar) controllers = "<ScalarInputFieldController/>" + controllers;
+        const auto original = build_xml(characteristic.canonical, controllers);
+        const auto detached = source::parse_form_xml(original);
+        expect(detached.ok(), detached ? "detached characteristic editor parses" : detached.diagnostics().front().message);
+        if (!detached) continue;
+        const auto native = oof::save_form_bin(detached.value());
+        expect(native.ok(), native ? "detached characteristic editor builds" : native.diagnostics().front().message);
+        if (!native) continue;
+        const auto indexed = oof::load_form_bin(native.value(), "CharacteristicColumn", context);
+        expect(indexed && indexed.value().reconstruction_complete(),
+            indexed ? "persisted subset of dynamic domain is valid" : indexed.diagnostics().front().message);
+        if (!indexed || !indexed.value().reconstruction_complete()) continue;
+        const auto named = source::serialize_form_xml(indexed.value(), nullptr, source::FormXmlMetadataAnnotations::omit);
+        const auto before = source::serialize_form_xml(detached.value(), nullptr, source::FormXmlMetadataAnnotations::omit);
+        expect(named && before && named.value() == before.value(), "controller subset, ordering and named properties are unchanged");
+        if (!named) continue;
+        const auto parsed = source::parse_form_xml(named.value(), context);
+        expect(parsed.ok(), "indexed named subset can be edited");
+        if (!parsed) continue;
+        const auto rebuilt = oof::save_form_bin(parsed.value());
+        expect(rebuilt && rebuilt.value() == native.value(), "indexed characteristic subset rebuilds bit-exactly");
+        if (!scalar) {
+            const auto bad = build_xml(characteristic.canonical, std::string(catalog_controller) + "<EnumInputFieldExtension/>");
+            const auto rejected = source::parse_form_xml(bad, context);
+            expect(!rejected || !oof::save_form_bin(rejected.value()),
+                "a controller outside the characteristic value domain must still reject");
+        }
+        const auto mismatched = build_xml(document.canonical, catalog_controller);
+        const auto wrong = source::parse_form_xml(mismatched, context);
+        expect(!wrong || !oof::save_form_bin(wrong.value()), "direct reference cannot use unrelated controller");
+    }
+}
+
 void test_shared_input_field_reference_controllers_round_trip() {
     constexpr std::string_view source_xml = R"XML(
 <Form id="1" name="CompositeEditors" ordinaryFormVersion="2.1">
@@ -37337,6 +37521,7 @@ int main() {
         test_document_input_context_for_fields_and_columns();
         test_reference_input_conditions_for_fields_and_columns();
         test_scalar_input_controller_placement();
+        test_legacy_characteristic_column_controller_subset();
         test_shared_input_field_reference_controllers_round_trip();
         test_input_field_composite_reference_domains_round_trip_and_guards();
         test_input_field_value_list_contexts();
@@ -37399,6 +37584,7 @@ int main() {
         test_table_named_common_properties();
         test_table_boolean_properties();
         test_catalog_table_source_metadata_context();
+        test_calculation_type_list_source_generation();
         test_list_source_standard_fields();
         test_table_enumeration_properties();
         test_table_appearance_properties();
@@ -37617,6 +37803,7 @@ int main() {
         test_complex_control_named_events();
         test_chart_platform_type_values();
         test_chart_named_dense_roundtrip_with_sibling_geometry();
+        test_chart_storage_generation_70();
         test_chart_automatic_collection_colors();
         test_chart_automatic_collection_modes();
         test_chart_summary_series_color_roundtrip_and_guards();

@@ -44,7 +44,10 @@ constexpr std::string_view version = OOF_VERSION;
 constexpr std::uintmax_t max_input_bytes = 64U * 1024U * 1024U;
 
 fs::path utf8_path(std::string_view text) {
-    return fs::path(std::u8string(text.begin(), text.end()));
+    // Asset paths use forward slashes in XML. Win32 extended-length paths
+    // do not translate them during filesystem calls. Normalize the relative
+    // path before appending it to an extended-length package root.
+    return fs::path(std::u8string(text.begin(), text.end())).make_preferred();
 }
 
 // Use absolute extended-length Win32 paths for filesystem I/O, independently
@@ -81,11 +84,11 @@ fs::path native_io_path(const fs::path& path) {
 }
 
 fs::path canonical_io_path(const fs::path& path) {
-    return native_io_path(fs::canonical(path));
+    return native_io_path(fs::canonical(fs::path(path).make_preferred()));
 }
 
 fs::path weakly_canonical_io_path(const fs::path& path) {
-    return native_io_path(fs::weakly_canonical(path));
+    return native_io_path(fs::weakly_canonical(fs::path(path).make_preferred()));
 }
 
 std::string path_text(const fs::path& path) {
