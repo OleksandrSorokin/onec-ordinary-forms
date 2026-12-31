@@ -1688,6 +1688,19 @@ bool table_column_supports_input_qualifiers(const TypeDomainPatternValue& type) 
             (type.entries.size() == 2 && std::ranges::find(type.entries, list_term) != type.entries.end()));
 }
 
+bool spreadsheet_cell_string_number_domain(const TypeDomainPatternValue& type) noexcept {
+    if (type.entries.size() != 2) return false;
+    const auto& string = type.entries[0];
+    const auto& number = type.entries[1];
+    return string.term == TypeDomainTerm::string && !string.type_uuid &&
+        string.numeric == NumericQualifiers{} && string.binary == LengthQualifiers{} &&
+        string.date == DateQualifiers{} &&
+        number.term == TypeDomainTerm::numeric && !number.type_uuid &&
+        number.string == LengthQualifiers{} && number.binary == LengthQualifiers{} &&
+        number.date == DateQualifiers{} && number.numeric.length <= 64 &&
+        (number.numeric.length == 0 || number.numeric.precision <= number.numeric.length);
+}
+
 NumericQualifiers spreadsheet_cell_default_input_qualifiers(const TypeDomainPatternValue& type, bool has_mask) noexcept {
     auto qualifiers = input_field_default_qualifiers(type, has_mask);
     if (type.entries.size() == 1 && type.entries.front().term == TypeDomainTerm::numeric && qualifiers.length == 0)
@@ -5568,11 +5581,19 @@ ValidationReport OrdinaryFormDocument::validate() const {
             const auto invalid_spreadsheet = [&](std::string message) {
                 add_violation(report, InvariantCode::invalid_property, control.id, control.id, std::move(message));
             };
-            const auto validate_range = [&](const SpreadsheetRange& range, bool ordered) {
+            const auto validate_range = [&](const SpreadsheetRange& range, bool ordered,
+                                            bool legacy_column_merge = false) {
                 const auto valid_axis = [&](std::uint32_t first, std::uint32_t last) {
                     return (first > 0 && last > 0 && (!ordered || last >= first)) || (first == 0 && last == 0);
                 };
-                if (!valid_axis(range.first_row, range.last_row) || !valid_axis(range.first_column, range.last_column) ||
+                // Older Moxel stores retain a last-row extent on the whole-column
+                // merge (store 2, marker 0), even though the first row is absent.
+                // Preserve both fields, not a fabricated rectangle or an absent
+                // endpoint. The exception does not apply to other range owners.
+                const bool has_column_extent = legacy_column_merge && !range.first_row &&
+                    range.last_row > 0 && range.first_column > 0 && range.last_column >= range.first_column;
+                if ((!valid_axis(range.first_row, range.last_row) && !has_column_extent) ||
+                    !valid_axis(range.first_column, range.last_column) ||
                     (range.column_set && !set_ids.contains(range.column_set->canonical)))
                     invalid_spreadsheet("Spreadsheet range requires valid endpoints and an existing ColumnSet");
             };
@@ -5593,7 +5614,7 @@ ValidationReport OrdinaryFormDocument::validate() const {
                 invalid_spreadsheet("Spreadsheet print repeat must reference an existing column set");
             for (const auto* collection : {&spreadsheet->merges, &spreadsheet->vertical_unmerges, &spreadsheet->horizontal_unmerges})
                 for (const auto& range : *collection) {
-                    validate_range(range, true);
+                    validate_range(range, true, collection == &spreadsheet->merges);
                     if ((!range.first_row && !range.first_column) || (range.first_row && range.column_set))
                         invalid_spreadsheet("Spreadsheet merge requires at least one bounded axis and names a ColumnSet only for whole columns");
                 }
@@ -5658,10 +5679,22 @@ ValidationReport OrdinaryFormDocument::validate() const {
                     invalid_spreadsheet("A design-only NamedArea requires an embedded table in the sheet");
                 if (item.name.empty() || !named_items.insert(item.name).second)
                     invalid_spreadsheet("Spreadsheet named items require unique nonempty names");
-                if (const auto* range = std::get_if<SpreadsheetRange>(&item.target))
+                if (const auto* range = std::get_if<SpreadsheetRange>(&item.target)) {
+                    if (item.unresolved_drawing)
+                        invalid_spreadsheet("Spreadsheet NamedArea cannot opt into an unresolved Drawing");
                     validate_range(*range, false);
-                else if (!drawing_ids.contains(std::get<std::uint32_t>(item.target)))
-                    invalid_spreadsheet("Spreadsheet NamedDrawing references a missing drawing");
+                } else {
+                    const auto id = std::get<std::uint32_t>(item.target);
+                    if (item.unresolved_drawing) {
+                        const bool note_drawings = std::ranges::any_of(spreadsheet->cells, [](const auto& cell) {
+                            return cell.note && cell.note->drawing.has_value();
+                        });
+                        if (!id || !drawing_ids.empty() || note_drawings || spreadsheet->last_drawing_id.value_or(0) != 0)
+                            invalid_spreadsheet("Spreadsheet unresolved NamedDrawing requires an empty legacy drawing catalogue");
+                    } else if (!drawing_ids.contains(id)) {
+                        invalid_spreadsheet("Spreadsheet NamedDrawing references a missing drawing");
+                    }
+                }
             }
             std::uint32_t previous_binding_row = 0;
             for (const auto& binding : spreadsheet->row_column_set_refs) {
@@ -5727,7 +5760,9 @@ ValidationReport OrdinaryFormDocument::validate() const {
                 }
                 if (cell.typed_value.has_value()) {
                     const auto& typed = *cell.typed_value;
-                    bool supported = false;
+                    const bool compound = spreadsheet_cell_string_number_domain(typed.type);
+                    bool supported = compound && cell.control && cell.control->kind == ControlKind::input_field &&
+                        (std::holds_alternative<std::string>(typed.value) || std::holds_alternative<DecimalValue>(typed.value));
                     if (typed.type.entries.size() == 1) {
                         const auto& entry = typed.type.entries.front();
                         if (entry.term == TypeDomainTerm::string) {
@@ -5769,6 +5804,11 @@ ValidationReport OrdinaryFormDocument::validate() const {
                     const auto properties = metamodel::spreadsheet_cell_editor_properties(kind);
                     bool supported = cell.typed_value.has_value() && !properties.empty() &&
                         (!cell.control->choices || kind == ControlKind::choice_field);
+                    if (cell.typed_value && spreadsheet_cell_string_number_domain(cell.typed_value->type)) {
+                        const auto* editor = cell.control->properties.find(PropertyId::from_name("ValueType"));
+                        supported = supported && kind == ControlKind::input_field &&
+                            (!editor || editor->value == PropertyValue{cell.typed_value->type});
+                    }
                     if (cell.control->scalar_controller) {
                         const auto* editor_type = cell.control->properties.find(PropertyId::from_name("ValueType"));
                         auto effective_type = cell.typed_value
@@ -5788,7 +5828,11 @@ ValidationReport OrdinaryFormDocument::validate() const {
                         } else if (property->api_name == "ValueType") {
                             const auto& domain = std::get<TypeDomainPatternValue>(entry.value);
                             if (domain.entries.size() != 1) {
-                                supported = false;
+                                // The verified compound editor is an InputField with the same
+                                // String+Number domain as the cell. No unrelated union allowed.
+                                supported = supported && kind == ControlKind::input_field &&
+                                    cell.typed_value && domain == cell.typed_value->type &&
+                                    spreadsheet_cell_string_number_domain(domain);
                                 return;
                             }
                             const auto& type = domain.entries.front();

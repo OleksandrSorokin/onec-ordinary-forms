@@ -2019,7 +2019,7 @@
     <xs:attribute name="columnSetUuid" type="UuidValueType"/>
   </xs:complexType>
   <xs:complexType name="SpreadsheetNamedAreaType"><xs:complexContent><xs:extension base="SpreadsheetRangeType"><xs:attribute name="name" type="xs:string" use="required"/><xs:attribute name="designOnly" type="xs:boolean"/></xs:extension></xs:complexContent></xs:complexType>
-  <xs:complexType name="SpreadsheetNamedDrawingType"><xs:attribute name="name" type="xs:string" use="required"/><xs:attribute name="drawingId" type="SpreadsheetCoordinateType" use="required"/></xs:complexType>
+  <xs:complexType name="SpreadsheetNamedDrawingType"><xs:attribute name="name" type="xs:string" use="required"/><xs:attribute name="drawingId" type="SpreadsheetCoordinateType" use="required"/><xs:attribute name="unresolved" type="xs:boolean" default="false"/></xs:complexType>
   <xs:complexType name="SpreadsheetHeaderFooterPartType"><xs:choice>
     <xs:sequence>
       <xs:element name="Text" type="LocalizedTextValueType"/>

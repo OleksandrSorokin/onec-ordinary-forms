@@ -23172,6 +23172,135 @@ void test_spreadsheet_document_field_named_properties_and_events() {
     expect(partial.ok() && !partial.value().reconstruction_complete(), "unknown neighbor must remain incomplete");
 }
 
+void test_legacy_column_merge_row_extent() {
+    const auto xml = [](std::string_view range) {
+        return std::string(R"XML(<Form id="1" name="LegacyMerge" ordinaryFormVersion="2.1"><ChildItems>
+          <SpreadsheetDocumentField id="2" name="Sheet"><Position/><Document width="10" height="10">)XML") +
+            std::string(range) + "</Document></SpreadsheetDocumentField></ChildItems></Form>";
+    };
+    constexpr std::string_view merge = R"XML(<Merge firstColumn="2" lastRow="7" lastColumn="4"/>)XML";
+    const auto parsed = source::parse_form_xml(xml(merge));
+    expect(parsed.ok(), parsed ? "legacy column merge parses" : parsed.diagnostics().front().message);
+    if (!parsed) return;
+    const auto encoded = form_stream::encode_document(parsed.value());
+    expect(encoded.ok(), encoded ? "legacy column merge encodes" : encoded.diagnostics().front().message);
+    if (!encoded) return;
+    const auto compact = list_stream::dump_compact(encoded.value());
+    expect(compact.find("{1,{1,-1,3,6,0,00000000-0000-0000-0000-000000000000}}") != std::string::npos,
+        "whole-column merge retains missing first row, stored last-row extent and original marker");
+    const auto decoded = form_stream::decode_document(encoded.value(), "LegacyMerge");
+    expect(decoded && decoded.value().reconstruction_complete(),
+        decoded ? "legacy merge decodes completely" : decoded.diagnostics().front().message);
+    if (!decoded || !decoded.value().reconstruction_complete()) return;
+    const auto named = source::serialize_form_xml(decoded.value());
+    expect(named.ok() && named.value().find(std::string(merge)) != std::string::npos,
+        "named schema retains both column endpoints and the row extent");
+    if (!named) return;
+    const auto independent = source::parse_form_xml(named.value());
+    expect(independent.ok(), "legacy merge rebuilds independently");
+    if (!independent) return;
+    const auto rebuilt = form_stream::encode_document(independent.value());
+    expect(rebuilt && list_stream::dump_compact(rebuilt.value()) == compact, "whole document rebuild is exact");
+    for (const auto* bad : {
+        R"XML(<VerticalUnmerge firstColumn="2" lastRow="7" lastColumn="4"/>)XML",
+        R"XML(<HorizontalUnmerge firstColumn="2" lastRow="7" lastColumn="4"/>)XML",
+        R"XML(<NamedArea name="Invalid" firstColumn="2" lastRow="7" lastColumn="4"/>)XML",
+        R"XML(<Merge firstRow="7" firstColumn="2" lastColumn="4"/>)XML",
+        R"XML(<Merge firstColumn="4" lastRow="7" lastColumn="2"/>)XML",
+        R"XML(<Merge firstColumn="2" lastRow="7" lastColumn="4" columnSetUuid="11111111-1111-4111-8111-111111111111"/>)XML"}) {
+        const auto malformed = source::parse_form_xml(xml(bad));
+        expect(!malformed || !form_stream::encode_document(malformed.value()),
+            "unrelated invalid partial ranges, reversed endpoints and stale ColumnSet still reject");
+    }
+}
+
+void test_legacy_compound_spreadsheet_cell() {
+    const auto xml = [](std::string_view type, std::string_view value, std::string_view editor) {
+        return std::string(R"XML(<Form id="1" name="CompoundCell" ordinaryFormVersion="2.1"><ChildItems>
+          <SpreadsheetDocumentField id="2" name="Sheet"><Position/><Document><Cell row="1" column="1">
+          <ContainsValue>true</ContainsValue><ValueType>)XML") + std::string(type) + "</ValueType>" +
+            std::string(value) + std::string(editor) + "</Cell></Document></SpreadsheetDocumentField></ChildItems></Form>";
+    };
+    constexpr std::string_view domain = R"XML(<Entry term="string" length="20" variable="true"/><Entry term="numeric" length="15" precision="3"/>)XML";
+    constexpr std::string_view editor = R"XML(<Control type="InputField"/>)XML";
+    for (const auto& [value, kind] : std::array{
+        std::pair{std::string_view("<Value><Number>0</Number></Value>"), std::string_view("<Number>0</Number>")},
+        std::pair{std::string_view("<Value><Number>12.125</Number></Value>"), std::string_view("<Number>12.125</Number>")},
+        std::pair{std::string_view("<Value><String>Sample</String></Value>"), std::string_view("<String>Sample</String>")}}) {
+        const auto parsed = source::parse_form_xml(xml(domain, value, editor));
+        expect(parsed.ok(), parsed ? "explicit String+Number Cell parses" : parsed.diagnostics().front().message);
+        if (!parsed) continue;
+        const auto encoded = form_stream::encode_document(parsed.value());
+        expect(encoded.ok(), encoded ? "compound Cell encodes" : encoded.diagnostics().front().message);
+        if (!encoded) continue;
+        const auto decoded = form_stream::decode_document(encoded.value(), "CompoundCell");
+        expect(decoded && decoded.value().reconstruction_complete(),
+            decoded ? "compound Cell has complete named model" : decoded.diagnostics().front().message);
+        if (!decoded || !decoded.value().reconstruction_complete()) continue;
+        const auto named = source::serialize_form_xml(decoded.value());
+        expect(named.ok() && named.value().find(kind) != std::string::npos,
+            "compound values retain their explicit named scalar type");
+        if (!named) continue;
+        const auto independent = source::parse_form_xml(named.value());
+        expect(independent.ok(), "compound Cell named source parses independently");
+        if (!independent) continue;
+        const auto rebuilt = form_stream::encode_document(independent.value());
+        expect(rebuilt && list_stream::dump_compact(rebuilt.value()) == list_stream::dump_compact(encoded.value()),
+            "independent rebuild preserves the entire compound editor and explicitly stored value");
+    }
+    for (const auto& invalid : {xml(domain, "", editor), xml(domain, "<Value>12</Value>", editor),
+        xml(domain, "<Value><Boolean>true</Boolean></Value>", editor),
+        xml(domain, "<Value><Number>1</Number></Value>", ""),
+        xml(R"XML(<Entry term="string"/><Entry term="boolean"/>)XML", "<Value><String>x</String></Value>", editor),
+        xml(domain, "<Value><Number>1</Number></Value>",
+            R"XML(<Control type="InputField"><ValueType><Entry term="numeric" length="15"/></ValueType></Control>)XML")}) {
+        const auto bad = source::parse_form_xml(invalid);
+        expect(!bad || !form_stream::encode_document(bad.value()),
+            "unsupported compound types, ambiguous values, and unrelated editors reject");
+    }
+}
+
+void test_legacy_unresolved_named_drawing() {
+    const auto xml = [](std::string_view content) {
+        return std::string(R"XML(<Form id="1" name="LegacyDrawingRegistry" ordinaryFormVersion="2.1"><ChildItems>
+          <SpreadsheetDocumentField id="2" name="Sheet"><Position/><Document>)XML") +
+            std::string(content) + "</Document></SpreadsheetDocumentField></ChildItems></Form>";
+    };
+    constexpr std::string_view named = R"XML(<NamedDrawing name="FuturePicture" drawingId="7" unresolved="true"/>)XML";
+    const auto parsed = source::parse_form_xml(xml(named));
+    expect(parsed.ok(), parsed ? "legacy unresolved identity parses" : parsed.diagnostics().front().message);
+    if (!parsed) return;
+    const auto encoded = form_stream::encode_document(parsed.value());
+    expect(encoded.ok(), encoded ? "legacy unresolved identity encodes" : encoded.diagnostics().front().message);
+    if (!encoded) return;
+    const auto compact = list_stream::dump_compact(encoded.value());
+    expect(compact.find("{1,\"FuturePicture\",{2,7,0}}") != std::string::npos,
+        "empty drawing catalogue retains the original native name/ID entry");
+    const auto decoded = form_stream::decode_document(encoded.value(), "LegacyDrawingRegistry");
+    expect(decoded && decoded.value().reconstruction_complete(),
+        decoded ? "unresolved drawing identity is fully represented" : decoded.diagnostics().front().message);
+    if (!decoded || !decoded.value().reconstruction_complete()) return;
+    const auto exported = source::serialize_form_xml(decoded.value());
+    expect(exported.ok() && exported.value().find(std::string(named)) != std::string::npos,
+        "named XML explicitly distinguishes a saved unresolved identity from an existing drawing");
+    if (!exported) return;
+    const auto independent = source::parse_form_xml(exported.value());
+    expect(independent.ok(), "explicit unresolved identity reparses");
+    if (!independent) return;
+    const auto rebuilt = form_stream::encode_document(independent.value());
+    expect(rebuilt && list_stream::dump_compact(rebuilt.value()) == compact,
+        "independent rebuild preserves the complete named drawing registry without inventing a drawing");
+    for (const auto* bad : {
+        R"XML(<NamedDrawing name="FuturePicture" drawingId="7"/>)XML",
+        R"XML(<NamedDrawing name="FuturePicture" drawingId="0" unresolved="true"/>)XML",
+        R"XML(<Drawings lastAssignedId="9"/><NamedDrawing name="FuturePicture" drawingId="7" unresolved="true"/>)XML",
+        R"XML(<NamedArea name="Other" firstRow="1" firstColumn="1" lastRow="2" lastColumn="2" unresolved="true"/>)XML"}) {
+        const auto malformed = source::parse_form_xml(xml(bad));
+        expect(!malformed || !form_stream::encode_document(malformed.value()),
+            "plain dangling reference, invalid ID, nonempty legacy registry or unrelated unresolved flag still reject");
+    }
+}
+
 void test_spreadsheet_print_layout() {
     const auto source_xml = R"XML(<Form id="1" name="PrintLayout" ordinaryFormVersion="2.1"><ChildItems>
       <SpreadsheetDocumentField id="2" name="MainColumns"><Position/><Document width="6" height="6">
@@ -37842,6 +37971,9 @@ int main() {
         test_spreadsheet_document_field_named_properties_and_events();
         test_controls_inside_spreadsheet_document_field();
         test_spreadsheet_document_field_round_trip();
+        test_legacy_column_merge_row_extent();
+        test_legacy_compound_spreadsheet_cell();
+        test_legacy_unresolved_named_drawing();
         test_spreadsheet_print_layout();
         test_spreadsheet_embedded_pivot_tables();
         test_spreadsheet_format_owners_and_assets();

@@ -6806,8 +6806,9 @@ LV named_small_editor_info(model::ControlKind kind, const model::PropertySet& pr
 
 LV spreadsheet_input_field_info(const model::TypeDomainPatternValue& type,
     const model::SpreadsheetDocumentCellControl& control, std::string_view path) {
-    if (type.entries.size() != 1 || !is_scalar_input_field_type_domain(type))
-        fail("OOF1114", std::string(path), "one String, Number, Boolean, or Date editor type", {},
+    if ((type.entries.size() != 1 && !model::spreadsheet_cell_string_number_domain(type)) ||
+        !is_scalar_input_field_type_domain(type))
+        fail("OOF1114", std::string(path), "one scalar editor type or String+Number", {},
             "Cell editor type is unsupported");
     const auto term = type.entries.front().term;
     const auto& properties = control.properties;
@@ -6988,8 +6989,9 @@ model::SpreadsheetDocumentCellControl decoded_spreadsheet_cell_control(
     require_arity(info, 10, path);
     require_raw_constant(info.items[0], "9", child_path(path, 0));
     const auto editor_type = type_domain(info.items[1], child_path(path, 1));
-    if (editor_type.entries.size() != 1 || !is_scalar_input_field_type_domain(editor_type))
-        fail("OOF1114", child_path(path, 1), "one String, Number, Boolean, or Date editor type", {},
+    if ((editor_type.entries.size() != 1 && !model::spreadsheet_cell_string_number_domain(editor_type)) ||
+        !is_scalar_input_field_type_domain(editor_type))
+        fail("OOF1114", child_path(path, 1), "one scalar editor type or String+Number", {},
             "Cell editor type is unsupported");
     if (editor_type != type)
         control.properties.set_explicit(model::PropertyId::from_name("ValueType"), editor_type);
@@ -18229,7 +18231,14 @@ DecodedSpreadsheetDocument decode_spreadsheet_document(LV document_info, const s
             require_raw_constant(item.items[2], "0", named_path);
         }
         if (kind == 2) {
-            payload.named_items.push_back({name, integer_atom<std::uint32_t>(item.items[1], named_path)});
+            const auto id = integer_atom<std::uint32_t>(item.items[1], named_path);
+            // Legacy sheets can carry the named drawing registry even when
+            // the drawing collection, last-assigned ID and note drawings are
+            // all absent. Keep the original name and target, without
+            // inventing a Drawing or weakening validation of other sheets.
+            const bool unresolved = id != 0 && drawing_count == 0 && last_drawing_id == 0 &&
+                std::ranges::none_of(cell_references, [](const auto& cell) { return cell.note_drawing != nullptr; });
+            payload.named_items.push_back({name, id, false, unresolved});
         } else if (kind == 1) {
             const auto& area = item.items[1];
             require_arity(area, 6, named_path);
@@ -18473,8 +18482,14 @@ DecodedSpreadsheetDocument decode_spreadsheet_document(LV document_info, const s
                 fail("OOF1114", document_path, "effective ValueType for typed cell", {}, "Spreadsheet typed cell has no ValueType");
             if (!cell.typed_value) cell.typed_value = model::SpreadsheetDocumentCellValue{};
             cell.typed_value->type = std::get<model::TypeDomainPatternValue>(type->value);
-            if (cell.typed_value->type.entries.size() != 1)
-                fail("OOF1114", document_path, "one ValueType entry", {}, "Spreadsheet typed cell has a compound ValueType");
+            const bool compound = model::spreadsheet_cell_string_number_domain(cell.typed_value->type);
+            if (cell.typed_value->type.entries.size() != 1 && !compound)
+                fail("OOF1114", document_path, "one ValueType entry or verified String+Number", {}, "Spreadsheet typed cell has an unsupported compound ValueType");
+            if (compound && (!(flags & 2U) || !(flags & 1U) ||
+                    (!std::holds_alternative<std::string>(cell.typed_value->value) &&
+                     !std::holds_alternative<model::DecimalValue>(cell.typed_value->value))))
+                fail("OOF1114", document_path, "explicit String or Number with InputField", {},
+                    "Spreadsheet compound typed cell requires an explicit supported value and editor");
             if (!(flags & 2U)) {
                 const auto term = cell.typed_value->type.entries.front().term;
                 if (term == model::TypeDomainTerm::string) cell.typed_value->value = std::string{};

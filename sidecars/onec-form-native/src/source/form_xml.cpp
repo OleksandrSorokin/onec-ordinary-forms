@@ -3536,8 +3536,12 @@ private:
                     item.target = parse_spreadsheet_range(cell_node, id_text);
                     if (const auto design_only = optional_attribute(cell_node, "designOnly"))
                         item.design_only_area = parse_boolean(*design_only, cell_node, "designOnly", id_text);
-                } else item.target = parse_integer<std::uint32_t>(required_attribute(cell_node, "drawingId", id_text),
-                    cell_node, "drawingId", id_text);
+                } else {
+                    item.target = parse_integer<std::uint32_t>(required_attribute(cell_node, "drawingId", id_text),
+                        cell_node, "drawingId", id_text);
+                    if (const auto unresolved = optional_attribute(cell_node, "unresolved"))
+                        item.unresolved_drawing = parse_boolean(*unresolved, cell_node, "unresolved", id_text);
+                }
                 spreadsheet.named_items.push_back(std::move(item));
                 continue;
             }
@@ -3758,8 +3762,11 @@ private:
                         fail("OOF2003", value_node, id_text, "Value", "after ContainsValue and ValueType", "duplicate or out of order", "Spreadsheet Cell typed children are out of order");
                     if (value_node->properties != nullptr)
                         fail("OOF2003", value_node, id_text, "Value", "scalar without attributes", "attributes", "Spreadsheet Cell Value does not accept attributes");
-                    if (value_type->entries.size() != 1)
-                        fail("OOF2003", value_node, id_text, "ValueType", "one supported type entry", std::to_string(value_type->entries.size()), "Spreadsheet Cell ValueType must contain exactly one type");
+                    const bool compound = model::spreadsheet_cell_string_number_domain(*value_type);
+                    if (value_type->entries.size() != 1 && !compound)
+                        fail("OOF2003", value_node, id_text, "ValueType", "one scalar or String+Number", std::to_string(value_type->entries.size()), "Spreadsheet Cell ValueType is unsupported");
+                    if (compound && element_children(value_node).empty())
+                        fail("OOF2003", value_node, id_text, "Value", "named String or Number child", "ambiguous plain value", "Compound Spreadsheet Cell requires an explicit typed Value");
                     const auto term = value_type->entries.front().term;
                     const auto codec = term == model::TypeDomainTerm::string ? mm::ValueCodec::string :
                         term == model::TypeDomainTerm::numeric ? mm::ValueCodec::decimal :
@@ -3863,8 +3870,11 @@ private:
             if (contains_value_seen) {
                 if (!value_type_seen || !value_type.has_value())
                     fail("OOF2003", cell_node, id_text, "ValueType", "one type after ContainsValue", "missing", "Typed Spreadsheet Cell requires ValueType");
-                if (value_type->entries.size() != 1)
-                    fail("OOF2003", cell_node, id_text, "ValueType", "one supported type entry", std::to_string(value_type->entries.size()), "Spreadsheet Cell ValueType must contain exactly one type");
+                const bool compound = model::spreadsheet_cell_string_number_domain(*value_type);
+                if (value_type->entries.size() != 1 && !compound)
+                    fail("OOF2003", cell_node, id_text, "ValueType", "one scalar or String+Number", std::to_string(value_type->entries.size()), "Spreadsheet Cell ValueType is unsupported");
+                if (compound && (!value_seen || !cell_control || cell_control->kind != model::ControlKind::input_field))
+                    fail("OOF2003", cell_node, id_text, "Value", "explicit typed Value and InputField", "missing value or control", "Compound Spreadsheet Cell requires a supported Value and editor");
                 model::PropertyValue effective_value = model::UndefinedValue{};
                 if (value_seen) {
                     effective_value = std::move(*typed_value);
@@ -7523,7 +7533,7 @@ private:
                 {
                     const auto term = typed.type.entries.front().term;
                     const auto write_value = [&](model::TypeDomainTerm kind, std::string_view text) {
-                        if (term == kind) writer_.text("Value", text);
+                        if (typed.type.entries.size() == 1 && term == kind) writer_.text("Value", text);
                         else {
                             writer_.open("Value");
                             write_typed_value_node(typed.value, id);
@@ -7613,7 +7623,9 @@ private:
                 if (item.design_only_area) attributes.emplace_back("designOnly", "true");
                 writer_.empty("NamedArea", attributes);
             } else {
-                writer_.empty("NamedDrawing", {{"name", item.name}, {"drawingId", std::to_string(std::get<std::uint32_t>(item.target))}});
+                XmlAttributes attributes{{"name", item.name}, {"drawingId", std::to_string(std::get<std::uint32_t>(item.target))}};
+                if (item.unresolved_drawing) attributes.emplace_back("unresolved", "true");
+                writer_.empty("NamedDrawing", attributes);
             }
         }
         constexpr mm::PropertyDescriptor part_text{.xml_name = "Text", .value_codec = mm::ValueCodec::localized_text};

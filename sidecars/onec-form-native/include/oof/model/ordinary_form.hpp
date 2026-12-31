@@ -1402,6 +1402,9 @@ struct ScalarControllerPlacement {
 [[nodiscard]] std::uint32_t input_field_default_text_length(const TypeDomainPatternValue& type, bool has_mask = false) noexcept;
 [[nodiscard]] NumericQualifiers input_field_default_qualifiers(const TypeDomainPatternValue& type, bool has_mask = false) noexcept;
 [[nodiscard]] bool table_column_supports_input_qualifiers(const TypeDomainPatternValue& type) noexcept;
+// Verified legacy Moxel compound scalar domain: explicit String or Number,
+// recorded in this order and with independent type qualifiers.
+[[nodiscard]] bool spreadsheet_cell_string_number_domain(const TypeDomainPatternValue& type) noexcept;
 [[nodiscard]] NumericQualifiers spreadsheet_cell_default_input_qualifiers(
     const TypeDomainPatternValue& type, bool has_mask) noexcept;
 
@@ -1841,6 +1844,9 @@ struct SpreadsheetNamedItem final {
     std::string name;
     std::variant<SpreadsheetRange, std::uint32_t> target;
     bool design_only_area = false;
+    // A legacy empty drawing catalogue can retain named positive IDs without
+    // any corresponding objects. Preserve the unresolved identity explicitly.
+    bool unresolved_drawing = false;
 };
 
 struct SpreadsheetEmbeddedTable final {
