@@ -47,8 +47,53 @@ fs::path utf8_path(std::string_view text) {
     return fs::path(std::u8string(text.begin(), text.end()));
 }
 
+// Use absolute extended-length Win32 paths for filesystem I/O, independently
+// of the host's LongPathsEnabled registry policy. Keep relative asset names
+// relative and preserve the caller's JSON output spelling.
+fs::path native_io_path(const fs::path& path) {
+#ifdef _WIN32
+    const auto supplied = path.native();
+    if (supplied.starts_with(L"\\\\.\\"))
+        throw std::invalid_argument("Win32 device paths are not supported");
+    auto absolute = fs::absolute(path).lexically_normal().make_preferred();
+    const auto& name = absolute.native();
+    const auto is_drive = [](std::wstring_view value) {
+        return value.size() >= 3 &&
+            ((value[0] >= L'A' && value[0] <= L'Z') ||
+             (value[0] >= L'a' && value[0] <= L'z')) &&
+            value[1] == L':' && value[2] == L'\\';
+    };
+    if (name.starts_with(L"\\\\?\\")) {
+        const std::wstring_view tail(name.data() + 4, name.size() - 4);
+        if (!is_drive(tail) && !tail.starts_with(L"UNC\\"))
+            throw std::invalid_argument("Unsupported extended Win32 path namespace");
+        return absolute;
+    }
+    if (name.starts_with(L"\\\\.\\"))
+        throw std::invalid_argument("Win32 device paths are not supported");
+    if (name.starts_with(L"\\\\"))
+        return fs::path(L"\\\\?\\UNC\\" + name.substr(2));
+    if (is_drive(name)) return fs::path(L"\\\\?\\" + name);
+    throw std::invalid_argument("Cannot make an absolute Win32 filesystem path");
+#else
+    return path;
+#endif
+}
+
+fs::path canonical_io_path(const fs::path& path) {
+    return native_io_path(fs::canonical(path));
+}
+
+fs::path weakly_canonical_io_path(const fs::path& path) {
+    return native_io_path(fs::weakly_canonical(path));
+}
+
 std::string path_text(const fs::path& path) {
-    const auto text = path.generic_u8string();
+    auto text = path.generic_u8string();
+#ifdef _WIN32
+    if (text.starts_with(u8"//?/UNC/")) text = u8"//" + text.substr(8);
+    else if (text.starts_with(u8"//?/")) text.erase(0, 4);
+#endif
     return {text.begin(), text.end()};
 }
 
@@ -330,8 +375,8 @@ bool path_is_within(const std::filesystem::path& root, const std::filesystem::pa
 }
 
 void reject_input_output_overlap(const std::filesystem::path& input, const std::filesystem::path& output) {
-    const auto canonical_input = std::filesystem::canonical(input);
-    const auto canonical_output = std::filesystem::weakly_canonical(output);
+    const auto canonical_input = canonical_io_path(input);
+    const auto canonical_output = weakly_canonical_io_path(output);
     if (canonical_input == canonical_output ||
         (std::filesystem::exists(output) && std::filesystem::equivalent(input, output))) {
         throw std::runtime_error("output cannot overwrite an input file: " + path_text(output));
@@ -431,7 +476,7 @@ void write_file_set(std::vector<PendingWrite> writes) {
     std::set<std::filesystem::path> outputs;
     for (auto& write : writes) {
         check_output_file(write.output);
-        const auto normalized = std::filesystem::weakly_canonical(write.output);
+        const auto normalized = weakly_canonical_io_path(write.output);
         if (!outputs.insert(normalized).second) {
             throw std::runtime_error("multiple package outputs resolve to the same file: " + path_text(write.output));
         }
@@ -508,18 +553,18 @@ std::filesystem::path checked_sidecar_path(
     const std::filesystem::path& package_root,
     std::string_view relative_path,
     bool must_exist) {
-    const auto root = std::filesystem::canonical(package_root);
+    const auto root = canonical_io_path(package_root);
     const auto candidate = root / utf8_path(relative_path);
     if (must_exist) {
-        const auto resolved = std::filesystem::canonical(candidate);
+        const auto resolved = canonical_io_path(candidate);
         if (!path_is_within(root, resolved) || !std::filesystem::is_regular_file(resolved) ||
             std::filesystem::hard_link_count(resolved) != 1) {
             throw std::runtime_error("sidecar path escapes the source package or is not a file: " + std::string(relative_path));
         }
         return resolved;
     }
-    const auto proposed_parent = std::filesystem::weakly_canonical(candidate.parent_path());
-    const auto proposed = std::filesystem::weakly_canonical(candidate);
+    const auto proposed_parent = weakly_canonical_io_path(candidate.parent_path());
+    const auto proposed = weakly_canonical_io_path(candidate);
     if (!path_is_within(root, proposed_parent) || !path_is_within(root, proposed)) {
         throw std::runtime_error("sidecar output path escapes the source package: " + std::string(relative_path));
     }
@@ -527,8 +572,8 @@ std::filesystem::path checked_sidecar_path(
         throw std::runtime_error("sidecar output cannot replace a symbolic link: " + std::string(relative_path));
     }
     std::filesystem::create_directories(candidate.parent_path());
-    const auto parent = std::filesystem::canonical(candidate.parent_path());
-    const auto resolved = std::filesystem::weakly_canonical(candidate);
+    const auto parent = canonical_io_path(candidate.parent_path());
+    const auto resolved = weakly_canonical_io_path(candidate);
     if (!path_is_within(root, parent) || !path_is_within(root, resolved)) {
         throw std::runtime_error("sidecar output path escapes the source package: " + std::string(relative_path));
     }
@@ -600,14 +645,14 @@ std::shared_ptr<const oof::MetadataContext> load_metadata_context(std::span<cons
     for (std::size_t index = 0; index < argv.size(); ++index) {
         if (argv[index] != "--metadata") continue;
         if (root || index + 1 >= argv.size()) throw std::invalid_argument("Specify --metadata once with a directory");
-        root = utf8_path(argv[++index]);
+        root = native_io_path(utf8_path(argv[++index]));
     }
     if (!root) root = configuration_root_for(input);
     if (!root) return {};
     if (std::filesystem::is_symlink(std::filesystem::symlink_status(*root)) ||
         !std::filesystem::is_directory(*root))
         throw std::invalid_argument("Metadata root must be a directory, without a symbolic link");
-    const auto canonical_root = std::filesystem::canonical(*root);
+    const auto canonical_root = canonical_io_path(*root);
     std::vector<std::filesystem::path> files;
     const auto collect = [&](const std::filesystem::path& path) {
         const auto status = std::filesystem::symlink_status(path);
@@ -657,7 +702,7 @@ std::optional<TypeSchemaInput> load_type_schema(
     for (std::size_t index = 0; index < argv.size(); ++index) {
         if (argv[index] != "--type-schema") continue;
         if (path || index + 1 >= argv.size()) throw std::invalid_argument("Specify --type-schema once with a file");
-        path = utf8_path(argv[++index]);
+        path = native_io_path(utf8_path(argv[++index]));
     }
     if (!path) return std::nullopt;
     reject_input_output_overlap(*path, output);
@@ -843,18 +888,19 @@ void append_form_diagnostics(oof::Diagnostics& diagnostics, const oof::Diagnosti
 }
 
 int convert_tree(std::string_view command, const fs::path& input, const fs::path& output,
+                 const fs::path& display_output,
                  bool json, const std::shared_ptr<const oof::MetadataContext>& metadata,
                  const TypeSchemaInput* types, bool draft) {
     const auto input_entry = input.has_filename() ? input : input.parent_path();
     if (fs::is_symlink(fs::symlink_status(input_entry))) {
         throw std::runtime_error("input tree cannot be a symbolic link");
     }
-    const auto root = fs::canonical(input);
+    const auto root = canonical_io_path(input);
     const auto output_entry = output.has_filename() ? output : output.parent_path();
     if (fs::exists(fs::symlink_status(output_entry))) {
         throw std::runtime_error("output tree already exists: " + path_text(output));
     }
-    const auto target = fs::weakly_canonical(output_entry);
+    const auto target = weakly_canonical_io_path(output_entry);
     if (!fs::is_directory(target.parent_path())) {
         throw std::runtime_error("output tree parent must be an existing directory: " + path_text(target.parent_path()));
     }
@@ -969,7 +1015,7 @@ int convert_tree(std::string_view command, const fs::path& input, const fs::path
         if (!originally_empty && fs::is_directory(path) && fs::is_empty(path)) fs::remove(path);
     }
     stage.publish(target);
-    print_conversion_result(command, output, diagnostics, json, converted, failed_forms.size());
+    print_conversion_result(command, display_output, diagnostics, json, converted, failed_forms.size());
     return failed_forms.empty() ? 0 : 1;
 }
 
@@ -1014,12 +1060,13 @@ int run(std::span<const std::string_view> argv) {
             return 0;
         }
         if (command == "dump" || command == "build") {
-            const auto input = utf8_path(arguments[1]);
-            const auto output = utf8_path(arguments[2]);
+            const auto input = native_io_path(utf8_path(arguments[1]));
+            const auto display_output = utf8_path(arguments[2]);
+            const auto output = native_io_path(display_output);
             const auto types = load_type_schema(argv, output);
             const auto* schema = types ? &*types : nullptr;
             auto metadata = load_metadata_context(argv, input, output);
-            if (fs::is_directory(input)) return convert_tree(command, input, output, json, metadata, schema, draft);
+            if (fs::is_directory(input)) return convert_tree(command, input, output, display_output, json, metadata, schema, draft);
             const auto result = command == "dump"
                 ? dump_form(input, output, std::move(metadata), schema, draft)
                 : [&] {
@@ -1031,7 +1078,7 @@ int run(std::span<const std::string_view> argv) {
                 print_diagnostics(result.diagnostics(), json);
                 return 1;
             }
-            print_conversion_result(command, output, result.diagnostics(), json);
+            print_conversion_result(command, display_output, result.diagnostics(), json);
             return 0;
         }
         print_diagnostics(

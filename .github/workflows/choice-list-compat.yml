@@ -65,12 +65,18 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           ctest --test-dir build -C Release --output-on-failure --parallel 2 --timeout 240
 
+      - name: Verify long Unicode filesystem paths
+        shell: pwsh
+        run: |
+          python sidecars/onec-form-native/tests/long_path_test.py build/sidecars/onec-form-native/Release/oof.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Long-path regression failed' }
+
       - name: Prepare candidate and verify its version
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $exe = 'build/sidecars/onec-form-native/Release/oof.exe'
-          if ((& $exe --version).Trim() -ne 'oof 1.0.0-rc.7.uk.1') { throw 'Wrong candidate version' }
+          if ((& $exe --version).Trim() -ne 'oof 1.0.0-rc.7.uk.2') { throw 'Wrong candidate version' }
           New-Item -ItemType Directory 'candidate/licenses' -Force | Out-Null
           Copy-Item $exe 'candidate/oof.exe'
           Copy-Item LICENSE,README.md 'candidate/'

@@ -458,7 +458,7 @@ void test_legacy_table_property_layouts() {
     struct Layout { std::string_view version; std::size_t arity; bool legacy; };
     constexpr std::array layouts{
         Layout{"8", 24, true}, Layout{"10", 24, true}, Layout{"11", 24, true}, Layout{"12", 25, true},
-        Layout{"14", 28, true}, Layout{"15", 28, true}, Layout{"19", 34, true},
+        Layout{"14", 28, true}, Layout{"15", 28, true}, Layout{"16", 30, true}, Layout{"19", 34, true},
         Layout{"23", 39, false},
     };
     const auto table_record = [](list_stream::ListValue& payload) {
@@ -11922,7 +11922,7 @@ void test_decoration_property_and_picture_generations() {
     const auto current = form_stream::encode_document(document);
     expect(current.ok(), "ten varied Label controls must encode");
     for (const auto& [property_version, property_arity] : std::array{
-             std::pair{7U, 14U}, std::pair{8U, 15U}, std::pair{10U, 17U}, std::pair{11U, 21U}}) {
+             std::pair{7U, 14U}, std::pair{8U, 15U}, std::pair{9U, 16U}, std::pair{10U, 17U}, std::pair{11U, 21U}}) {
         for (const unsigned picture_version : {3U, 4U, 5U, 6U, 7U, 8U, 9U, 10U}) {
             auto stream = current.value();
             std::size_t changed = 0;

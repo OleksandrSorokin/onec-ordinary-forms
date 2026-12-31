@@ -355,13 +355,15 @@ constexpr std::array gantt_chart_layouts{
     StorageRecordLayout{"17", 0}, StorageRecordLayout{"18", 0}, StorageRecordLayout{"19", 0}};
 constexpr std::array table_layouts{
     StorageRecordLayout{"8", 24}, StorageRecordLayout{"10", 24}, StorageRecordLayout{"11", 24}, StorageRecordLayout{"12", 25},
-    StorageRecordLayout{"14", 28}, StorageRecordLayout{"15", 28}, StorageRecordLayout{"17", 31},
+    StorageRecordLayout{"14", 28}, StorageRecordLayout{"15", 28}, StorageRecordLayout{"16", 30},
+    StorageRecordLayout{"17", 31},
     StorageRecordLayout{"18", 34}, StorageRecordLayout{"19", 34},
     StorageRecordLayout{"23", 39},
 };
 constexpr std::array list_box_layouts{
     StorageRecordLayout{"10", 23}, StorageRecordLayout{"11", 23}, StorageRecordLayout{"12", 24},
-    StorageRecordLayout{"14", 27}, StorageRecordLayout{"15", 27}, StorageRecordLayout{"17", 30},
+    StorageRecordLayout{"14", 27}, StorageRecordLayout{"15", 27}, StorageRecordLayout{"16", 29},
+    StorageRecordLayout{"17", 30},
     StorageRecordLayout{"18", 33},
     StorageRecordLayout{"19", 33}, StorageRecordLayout{"23", 38},
 };
@@ -371,7 +373,7 @@ constexpr std::array spreadsheet_field_layouts{
     StorageRecordLayout{"17", 31}, StorageRecordLayout{"18", 33},
 };
 constexpr std::array label_layouts{
-    StorageRecordLayout{"7", 14}, StorageRecordLayout{"8", 15},
+    StorageRecordLayout{"7", 14}, StorageRecordLayout{"8", 15}, StorageRecordLayout{"9", 16},
     StorageRecordLayout{"10", 17}, StorageRecordLayout{"11", 21},
 };
 constexpr std::array active_x_control_layouts{StorageRecordLayout{"3", 10}};
